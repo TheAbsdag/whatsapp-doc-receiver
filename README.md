@@ -1,6 +1,6 @@
 # whatsapp-doc-receiver
 
-Receptor **headless** de documentos de WhatsApp para una máquina **Fedora Linux con poca RAM* (2–4 GB). Un solo proceso Node: Baileys (protocolo WhatsApp Web) + una mini web GUI servida en `http://127.0.0.1:8787`. **Sin Electron, sin navegador, sin bases de datos.**
+Receptor **headless** de documentos de WhatsApp para una máquina **Fedora Linux liviana**. Un solo proceso Node: Baileys (protocolo WhatsApp Web) + una mini web GUI servida en `http://127.0.0.1:8787`. **Sin Electron, sin navegador, sin bases de datos.**
 
 > ⚠️ Baileys usa el **protocolo no oficial** de WhatsApp Web. Recomendación fuerte: vincula un **número dedicado** (SIM secundaria o línea de solo WhatsApp), nunca tu número personal. Existe riesgo de bloqueo de la cuenta (ver [Riesgos](#riesgos-y-privacidad)).
 
@@ -21,8 +21,6 @@ Receptor **headless** de documentos de WhatsApp para una máquina **Fedora Linux
 | CUPS | `sudo dnf install cups-client`; impresora configurada: `lpstat -p` |
 | Teléfono | Un WhatsApp con un número dedicado (recomendado) |
 | Windows (opcional, multiplataforma) | Windows 10/11 con Node 20+; para imprimir: [SumatraPDF](https://www.sumatrapdfreader.org/) portable en el PATH (o `"pdfBin"` en `config.json`) |
-
-RAM: proceso Node + Baileys ≈ ~80–150 MB (frente a cientos de MB–GB de un cliente Electron).
 
 ## Instalación de un clic (web automática — recomendado)
 
@@ -57,7 +55,7 @@ El detalle de todo queda en `instalacion.log` (dentro de la carpeta del proyecto
 ```bash
 # 1) Copiar el proyecto (por ejemplo en ~/)
 cd ~
-git clone <url-del-repo> whatsapp-doc-receiver   # o copiar la carpeta
+git clone https://github.com/TheAbsdag/whatsapp-doc-receiver.git whatsapp-doc-receiver   # o copiar la carpeta
 cd whatsapp-doc-receiver
 
 # 2) Dependencias (solo baileys, pino, qrcode)
@@ -227,6 +225,8 @@ En la máquina Fedora, sustituye la impresora simulada por una real: `lpstat -p`
 
 ## Solución de problemas
 
+Las soluciones con comandos de terminal (`systemctl`, `journalctl`, `chmod`, `lpstat`) requieren una persona con teclado o acceso SSH; el resto se hacen solo con el mouse.
+
 | Problema | Solución |
 |---|---|
 | `Instalar.desktop` se abre como texto | Falta el bit ejecutable (pasa al copiar desde Windows/USB). Con mouse: botón derecho → Propiedades → Permisos → "Permitir ejecutar el archivo como programa", o una vez con teclado: `chmod +x Instalar.desktop instalar.sh kiosk.sh` |
@@ -234,12 +234,13 @@ En la máquina Fedora, sustituye la impresora simulada por una real: `lpstat -p`
 | Reabrir la web manualmente | Doble clic en el acceso directo **"Receptor de documentos"** del escritorio |
 | Desactivar la apertura automática | `rm ~/.config/autostart/whatsapp-doc-kiosk.desktop` (la web se sigue pudiendo abrir con el acceso directo) |
 | "Reconectando" sin QR | Espera: reconexión automática con backoff (2s→30s). Si persiste: `journalctl --user -u whatsapp-doc-receiver -f` |
+| "Desconectado (requiere QR)" y el log repite `405 Connection Failure` | WhatsApp retiró la revisión de WhatsApp Web que la app anunciaba. La app resuelve la versión **en vivo** al conectar (en Logs: `BAILEYS versión WA Web en vivo: …`). Si persiste: actualizá (ver "¿Cómo aplico una actualización?") y reiniciá el servicio (`systemctl --user restart whatsapp-doc-receiver`). Reintentar sin actualizar no sirve: se repite el 405 cada 30 s con la misma versión vieja |
 | Sesión desvinculada / otro teléfono | La app lo detecta (`DisconnectReason.loggedOut`), limpia `data/auth/` y muestra un QR fresco en la web. Si no aparece: `systemctl --user restart whatsapp-doc-receiver` |
 | Documentos anteriores no aparecen tras reiniciar | Desde esta versión se recargan solos (se guardan en `data/documents.json` y el arranque los carga). Si no aparecen, verifica que el registro exista en ese archivo |
 | Mensajes de antes de instalar el receptor | No se pueden recuperar: WhatsApp no entrega historial antiguo al protocolo. Al vincular, el receptor registra lo que el teléfono envíe en la sincronización inicial (chats recientes, no garantizado) y desde ahí en adelante |
 | Ver qué falla (documentos anteriores, conexión, descargas) | Botón **"Logs"** en la web (últimas 120 líneas de `data/receptor-debug.log`; también `data/baileys.log` con el detalle JSON del protocolo) |
-| ¿Cómo aplico una actualización? | **Re-ejecutá el instalador** (`Instalar.desktop` / `instalar.ps1`): baja la última versión `git pull` **si la carpeta es un clon Git** y REINICIA el servicio (aplica también archivos copiados a mano). Si no es un clon, copiá los archivos nuevos y reiniciá: `systemctl --user restart whatsapp-doc-receiver` / `Restart-ScheduledTask whatsapp-doc-receiver` |
-| "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. La cabecera debe mostrar `v1.0.0` |
+| ¿Cómo aplico una actualización? | **Re-ejecutá el instalador** (`Instalar.desktop` / `instalar.ps1`): baja la última versión `git pull` **si la carpeta es un clon Git** y REINICIA el servicio (aplica también archivos copiados a mano). El instalador descarta el `package-lock.json` que regenera `npm install` antes del pull, así que un cambio local en ese archivo ya no bloquea la actualización. Si no es un clon, copiá los archivos nuevos y reiniciá: `systemctl --user restart whatsapp-doc-receiver` / `Restart-ScheduledTask whatsapp-doc-receiver` |
+| "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. La cabecera debe mostrar `v1.1.0` |
 | No llegan mensajes | La app ve mensajes nuevos tras el enlace (+ catch-up al reconectar). Verifica que el ítem sea un documento/imagen (no un sticker/enlace) y que el registro esté en `data/documents.json` |
 | Descarga falla: media expirada | WhatsApp expira la media; la descarga solo funciona mientras la clave del mensaje siga vigente. El error se muestra en la UI |
 | "Impresora no encontrada" | `lpstat -p` / `lpadmin -p NOMBRE -E`; prueba `lp -d NOMBRE ~/WhatsAppDocs/archivo.pdf`. Revisa que `cups-client` esté instalado: `dnf list installed cups-client` |
