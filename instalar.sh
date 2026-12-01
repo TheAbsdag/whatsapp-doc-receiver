@@ -41,6 +41,21 @@ log "=== Instalación de whatsapp-doc-receiver (carpeta: $DIR) ==="
 cd "$DIR" || { aviso error "No se pudo entrar en $DIR"; exit 1; }
 
 # ---------------------------------------------------------------------------
+# 0) Una sola instalación a la vez: dos dobles clics seguidos se pisan el .git
+#    y npm entre sí (index.lock, refs) y la actualización termina fallando.
+#    El candado vive en /tmp (no ensucia el repo) y se libera al salir.
+# ---------------------------------------------------------------------------
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${TMPDIR:-/tmp}/whatsapp-doc-receiver-instalar.lock"
+  if ! flock -n 9; then
+    aviso info "Ya hay una instalación en curso.\nEsperá a que termine (la ventana se cierra sola) y volvé a intentar."
+    exit 0
+  fi
+else
+  log "aviso: no está 'flock'; no se puede evitar una instalación simultánea"
+fi
+
+# ---------------------------------------------------------------------------
 # 1) Node.js >= 20
 # ---------------------------------------------------------------------------
 if ! command -v node >/dev/null 2>&1; then
@@ -98,7 +113,7 @@ if [ -d "$DIR/.git" ]; then
     if git -C "$DIR" pull --ff-only origin main >>"$LOG" 2>&1; then
       log "Código actualizado: $(git -C "$DIR" log -1 --format='%h %s')"
     else
-      aviso error "Falló 'git pull' de $DIR (cambios locales o sin red).\nSe continúa con lo que hay en $DIR — revisá $LOG"
+      aviso error "Falló 'git pull' de $DIR (cambios locales, bloqueo .git/index.lock o sin red).\nSe continúa con lo que hay en $DIR — revisá $LOG\n\nSi el log menciona 'index.lock': borrá el archivo .git/index.lock y volvé a ejecutar este instalador."
     fi
   fi
 else
