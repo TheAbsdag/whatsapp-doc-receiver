@@ -15,6 +15,7 @@ import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   downloadMediaMessage,
 } from '@whiskeysockets/baileys'
 import { dbg } from './diag.js'
@@ -115,19 +116,39 @@ function esContexto(msg) {
   return !!(m.conversation || m.extendedTextMessage || m.documentMessage || m.imageMessage)
 }
 
+/**
+ * Versión de WhatsApp Web que se anuncia en el handshake.
+ *
+ * Baileys trae una versión fija que envejece; cuando WhatsApp retira esa
+ * revisión, rechaza la conexión con 405 "Connection Failure" antes de mostrar
+ * QR o iniciar sesión (la sesión guardada sigue válida: `desvinculado: false`).
+ * Por eso se resuelve EN VIVO desde sw.js de WhatsApp Web (la misma que anuncia
+ * un navegador real) y solo si eso falla se cae a la versión de Baileys.
+ *
+ * Devuelve undefined para que Baileys use su valor por defecto.
+ */
+export async function versionWaWeb() {
+  const viva = await fetchLatestWaWebVersion({})
+  if (viva.isLatest && Array.isArray(viva.version)) {
+    dbg('BAILEYS versión WA Web en vivo:', viva.version.join('.'))
+    return viva.version
+  }
+  dbg('BAILEYS advertencia: no se pudo leer la versión viva de WhatsApp Web:', viva?.error?.message || 'respuesta inesperada')
+  const deBaileys = await fetchLatestBaileysVersion()
+  if (Array.isArray(deBaileys.version)) {
+    dbg('BAILEYS versión Baileys (respaldo):', deBaileys.version.join('.'))
+    return deBaileys.version
+  }
+  dbg('BAILEYS advertencia: sin versión disponible; se usará la de Baileys por defecto')
+  return undefined
+}
+
 async function conectar(handlers) {
   fs.mkdirSync(AUTH_DIR, { recursive: true })
   dbg('BAILEYS conectar(): sesión en', AUTH_DIR)
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
 
-  let version
-  try {
-    version = (await fetchLatestBaileysVersion()).version
-    dbg('BAILEYS versión Baileys:', version?.join('.') || 'desconocida')
-  } catch (e) {
-    dbg('BAILEYS advertencia: no se pudo consultar la versión de Baileys:', e?.message)
-    logger.warn('No se pudo consultar la versión de Baileys; se usará la por defecto')
-  }
+  const version = await versionWaWeb()
 
   sock = makeWASocket({
     version: Array.isArray(version) ? version : undefined,
@@ -180,7 +201,13 @@ async function conectar(handlers) {
       estado.connected = false
       const code = lastDisconnect?.error?.output?.statusCode
       const desvinculado = code === DisconnectReason.loggedOut
-      dbg('BAILEYS conexión cerrada:', { estado: lastDisconnect?.error?.message || 'sin detalle', code, desvinculado })
+      dbg('BAILEYS conexión cerrada:', {
+        estado: lastDisconnect?.error?.message || 'sin detalle',
+        code,
+        desvinculado,
+        // {reason, location} que manda WhatsApp (p. ej. 405 "client too old")
+        servidor: lastDisconnect?.error?.data || undefined,
+      })
 
       if (desvinculado) {
         logger.warn('Sesión desvinculada desde el teléfono: se requiere un QR nuevo')
