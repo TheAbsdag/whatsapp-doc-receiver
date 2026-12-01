@@ -89,10 +89,17 @@ log "Dependencias OK"
 if [ -d "$DIR/.git" ]; then
   if ! command -v git >/dev/null 2>&1; then
     aviso error "La carpeta es un clon Git pero 'git' no está instalado.\n(Una vez, con teclado: sudo dnf install git)"
-  elif git -C "$DIR" pull --ff-only origin main >>"$LOG" 2>&1; then
-    log "Código actualizado: $(git -C "$DIR" log -1 --format='%h %s')"
   else
-    aviso error "Falló 'git pull' de $DIR (cambios locales o sin red).\nSe continúa con lo que hay en $DIR — revisá $LOG"
+    # package-lock.json lo regenera 'npm install' en cada corrida. Si quedó
+    # modificado, git rechaza el pull ("los cambios locales serán sobrescritos")
+    # y la actualización no entra. Se descarta SOLO ese archivo generado; el
+    # código, package.json y el resto de cambios locales quedan intactos.
+    git -C "$DIR" checkout -- package-lock.json >>"$LOG" 2>&1 || true
+    if git -C "$DIR" pull --ff-only origin main >>"$LOG" 2>&1; then
+      log "Código actualizado: $(git -C "$DIR" log -1 --format='%h %s')"
+    else
+      aviso error "Falló 'git pull' de $DIR (cambios locales o sin red).\nSe continúa con lo que hay en $DIR — revisá $LOG"
+    fi
   fi
 else
   aviso info "La carpeta NO es un clon Git: se usa el código que ya está en $DIR.\nPara actualizar: copiá los archivos nuevos (src/ y la raíz) sobre esta carpeta — este instalador igual REINICIA el servicio y los aplica.\n\nPara actualizaciones de un clic en el futuro, cloná en una carpeta nueva:\n\n  git clone https://github.com/TheAbsdag/whatsapp-doc-receiver.git\n  (y copiá la carpeta data/ de la instalación actual para conservar sesión y documentos)"
