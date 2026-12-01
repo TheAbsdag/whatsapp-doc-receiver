@@ -23,6 +23,19 @@ let ultimoEstadoClave = null;
 
 let refrescando = false;
 
+// Preferencia de vista: el filtro "Tipo" se guarda POR NAVEGADOR (localStorage)
+// para que sobreviva a recargar o reabrir la web. Si el navegador bloquea el
+// almacenamiento, la app funciona igual: solo no recuerda la selección.
+const CLAVE_FILTRO = 'wdr.filtroTipo';
+
+function leerFiltro() {
+  try { return localStorage.getItem(CLAVE_FILTRO) || 'todos'; } catch { return 'todos'; }
+}
+
+function guardarFiltro(valor) {
+  try { localStorage.setItem(CLAVE_FILTRO, valor); } catch { /* sin almacenamiento: solo esta sesión */ }
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
@@ -492,6 +505,7 @@ async function principal() {
 
   $('#filtro-tipo').addEventListener('change', () => {
     pagina = 0;
+    guardarFiltro($('#filtro-tipo').value);
     refresh();
   });
 
@@ -554,6 +568,14 @@ async function principal() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refresh(); // al volver a la pestaña, actualiza sin esperar el poll
   });
+
+  // Restaurar el filtro "Tipo" guardado por el navegador (si el valor ya no
+  // corresponde a una opción del <select>, queda en "Todos").
+  const selFiltro = $('#filtro-tipo');
+  if (selFiltro) {
+    selFiltro.value = leerFiltro();
+    if (!selFiltro.value) selFiltro.value = 'todos';
+  }
 
   await refresh();
   setInterval(refresh, 5000); // refresco automático cada 5 s
