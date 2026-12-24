@@ -130,12 +130,12 @@ export async function aplicar({
     if (pkgDespues !== pkgAntes || lockDespues !== lockAntes) {
       deps = true
       log('ACTUALIZACIÓN: dependencias cambiaron; npm install…')
-      // En Windows npm es npm.cmd y Node no deja lanzar .cmd sin shell.
-      const npmBin = platform === 'win32' ? 'npm.cmd' : 'npm'
-      const npm = await run(npmBin, ['install', '--no-audit', '--no-fund'], {
-        cwd: appDir,
-        ...(platform === 'win32' ? { shell: true } : {}),
-      })
+      const npmArgs = ['--no-audit', '--no-fund']
+      // En Windows npm es npm.cmd y Node no deja lanzar .cmd sin intérprete:
+      // se usa cmd.exe /c con argumentos fijos (no hay datos del usuario).
+      const npm = platform === 'win32'
+        ? await run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm.cmd install ${npmArgs.join(' ')}`], { cwd: appDir })
+        : await run('npm', ['install', ...npmArgs], { cwd: appDir })
       if (npm.code !== 0) {
         throw new Error(`Se copió la actualización pero falló npm install: ${npm.stderr || `código ${npm.code}`}`)
       }

@@ -146,8 +146,8 @@ const pkgIgual = JSON.stringify({ name: 'whatsapp-doc-receiver', version: '1.1.0
     return { code: 0, stderr: '' }
   }
   const r = await upd.aplicar({ appDir: dir, repo: 'x/y', fetchImpl: fetchConTgz(tgz, commit), run })
-  const npm = llamadas.find((c) => String(c.bin).startsWith('npm'))
-  ok(r.deps === true && !!npm && npm.args.includes('install') && npm.opts.cwd === dir, 'package.json cambió → corre npm install en appDir')
+  const npm = llamadas.find((c) => c.args.includes('install'))
+  ok(r.deps === true && !!npm && npm.opts.cwd === dir, 'package.json cambió → corre npm install en appDir')
 }
 {
   const commit = sha('3')
