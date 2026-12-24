@@ -23,6 +23,10 @@ let ultimoEstadoClave = null;
 
 let refrescando = false;
 
+// Versión que está corriendo (se usa para detectar que el servicio ya volvió
+// después de una actualización).
+let versionActual = '';
+
 // Preferencia de vista: el filtro "Tipo" se guarda POR NAVEGADOR (localStorage)
 // para que sobreviva a recargar o reabrir la web. Si el navegador bloquea el
 // almacenamiento, la app funciona igual: solo no recuerda la selección.
@@ -108,6 +112,7 @@ function notificar(titulo, cuerpo) {
 }
 
 function renderEstado(st) {
+  versionActual = st.version || versionActual;
   const el = $('#estado');
   if (st.requiresQr) {
     el.textContent = 'Desconectado (requiere QR)';
@@ -437,6 +442,68 @@ async function abrirPreview(doc) {
 }
 
 // ---------------------------------------------------------------------------
+// Actualización de la app desde la web (sin git). El servidor baja el .tar.gz
+// oficial de GitHub, copia los archivos y reinicia el servicio.
+// ---------------------------------------------------------------------------
+
+async function consultarUpdate() {
+  const el = $('#update-estado');
+  const btn = $('#btn-update');
+  if (!el || !btn) return;
+  try {
+    const r = await api('/api/update/status');
+    if (r.available && r.latest) {
+      el.textContent = `Actualización disponible (${String(r.latest.commit).slice(0, 7)})`;
+      btn.hidden = false;
+    } else if (r.error) {
+      el.textContent = '';
+      btn.hidden = true;
+    } else {
+      el.textContent = r.latest ? 'Al día' : '';
+      btn.hidden = true;
+    }
+  } catch { /* el servidor puede no estar listo aún */ }
+}
+
+async function actualizarApp() {
+  const btn = $('#btn-update');
+  const el = $('#update-estado');
+  if (!window.confirm('¿Instalar la última versión? El servicio se reiniciará unos segundos.')) return;
+  btn.disabled = true;
+  el.textContent = 'Actualizando…';
+  try {
+    const r = await api('/api/update', { method: 'POST' });
+    if (!r.restarting) {
+      setMensaje('Actualización aplicada. Reiniciá el servicio manualmente para usarla.');
+      btn.disabled = false;
+      consultarUpdate();
+      return;
+    }
+    setMensaje('Actualizando… el servicio se está reiniciando.');
+    const antes = versionActual;
+    const inicio = Date.now();
+    let cayo = false;
+    const listo = await new Promise((resolve) => {
+      const t = setInterval(async () => {
+        if (Date.now() - inicio > 90000) { clearInterval(t); resolve(false); return; }
+        try {
+          const st = await api('/api/status');
+          // Volvió: o cambió la versión, o el servicio estuvo caído un momento.
+          if (cayo || (st.version && st.version !== antes)) { clearInterval(t); resolve(true); }
+        } catch { cayo = true; /* todavía reiniciando */ }
+      }, 2000);
+    });
+    if (listo) { location.reload(); return; }
+    setMensaje('El servicio no volvió a tiempo. Recargá la página en unos segundos.', true);
+    btn.disabled = false;
+  } catch (e) {
+    setMensaje('No se pudo actualizar: ' + e.message, true);
+    btn.disabled = false;
+    consultarUpdate();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Arranque e interacción
 // ---------------------------------------------------------------------------
 
@@ -575,6 +642,14 @@ async function principal() {
   if (selFiltro) {
     selFiltro.value = leerFiltro();
     if (!selFiltro.value) selFiltro.value = 'todos';
+  }
+
+  // Actualización de la app (el botón aparece solo si hay una versión nueva).
+  const btnUpdate = $('#btn-update');
+  if (btnUpdate) {
+    btnUpdate.addEventListener('click', actualizarApp);
+    consultarUpdate();
+    setInterval(consultarUpdate, 5 * 60 * 1000);
   }
 
   await refresh();

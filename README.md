@@ -44,7 +44,7 @@ cd ~/whatsapp-doc-receiver && chmod +x instalar.sh kiosk.sh Instalar.desktop
 4. Configura la **apertura automática**: en el próximo inicio de sesión la web se abre sola UNA vez en el navegador predeterminado (`xdg-open`, sin pantalla completa), y crea un acceso directo **"Receptor de documentos"** en el escritorio para reabrirla a mano.
 5. Espera a que la web responda y la abre para **escanear el QR** con WhatsApp.
 
-El detalle de todo queda en `instalacion.log` (dentro de la carpeta del proyecto). **Re-ejecutable = actualizable**: si la carpeta es un clon Git, el instalador baja la última versión (`git pull --ff-only`) y siempre **reinicia el servicio** (así aplica también archivos copiados a mano, no solo `npm install`); al final reabre la web.
+El detalle de todo queda en `instalacion.log` (dentro de la carpeta del proyecto). **Re-ejecutable**: si ya está instalado, reinstala dependencias/servicio, reinicia el servicio y reabre la web. El instalador **ya no actualiza el código por git**: para actualizar está el botón **Actualizar app** en la propia web (ver [Actualizar la app](#actualizar-la-app)).
 
 **Pantalla táctil:** la web está optimizada con `@media (pointer: coarse)` — botones de al menos 48 px, texto y filas mayores en dispositivos táctiles, y el refresco automático se pausa mientras se toca una acción (el toque nunca se pierde).
 
@@ -101,7 +101,7 @@ El mismo proyecto corre en Windows 10/11: el núcleo (Baileys + HTTP + web) es 1
 powershell -ExecutionPolicy Bypass -File .\instalar.ps1
 ```
 
-`instalar.ps1` verifica Node 20+, hace `npm install`, **actualiza desde Git** (si la carpeta es un clon; si no, avisa y sigue con lo existente), crea y **reinicia** la tarea programada **`whatsapp-doc-receiver`** (OnLogon, reinicio ante fallos cada 1 min — equivalente a `Restart=on-failure`), registra **`whatsapp-doc-web`** (abre el **navegador predeterminado** con la web UNA vez al iniciar sesión, sin pantalla completa; **desregistra el antiguo kiosko** de Edge si existía) y crea el acceso directo **Receptor de documentos.lnk** en el escritorio. Al final abre la web para el QR. Detalle en `instalacion-windows.log`. Para desinstalar: `Unregister-ScheduledTask whatsapp-doc-receiver` (y `whatsapp-doc-web`).
+`instalar.ps1` verifica Node 20+, hace `npm install`, crea y **reinicia** la tarea programada **`whatsapp-doc-receiver`** (OnLogon, reinicio ante fallos cada 1 min — equivalente a `Restart=on-failure`), registra **`whatsapp-doc-web`** (abre el **navegador predeterminado** con la web UNA vez al iniciar sesión, sin pantalla completa; **desregistra el antiguo kiosko** de Edge si existía) y crea el acceso directo **Receptor de documentos.lnk** en el escritorio. Al final abre la web para el QR. Detalle en `instalacion-windows.log`. Para desinstalar: `Unregister-ScheduledTask whatsapp-doc-receiver` (y `whatsapp-doc-web`). No actualiza el código por git: las actualizaciones se hacen desde la web con **Actualizar app**.
 
 **Diferencias con Linux:**
 
@@ -146,11 +146,24 @@ Servicio arriba → documento recibido → tabla (25 por página) → **Vista pr
 - Los archivos quedan en `~/WhatsAppDocs/` (configurable en `config.json`).
 - El estado muestra **Conectado / Reconectando / Desconectado (requiere QR)** y el QR se refresca automáticamente cuando hace falta.
 
+## Actualizar la app
+
+En la cabecera de la web aparece **Actualizar app** cuando hay un commit nuevo en `main` respecto al instalado (la web consulta GitHub cada tanto; si está todo igual muestra "Al día").
+
+1. Clic en **Actualizar app** → confirmar.
+2. El servidor (mismo proceso Node) baja el `.tar.gz` oficial del último commit de `main` desde GitHub, lo extrae con el `tar` del sistema y copia los archivos sobre la carpeta de la app.
+3. Conserva `data/` (sesión, documentos, logs), `config.json` (impresora), `.git/`, `node_modules/` y `docs/`. Si `package.json` o `package-lock.json` cambiaron, ejecuta `npm install`.
+4. Sale con código 1 para que lo reinicie el supervisor: systemd de usuario en Linux (~5 s) o la Tarea programada en Windows (~1 min). La página espera y se recarga sola.
+
+No usa git ni el instalador: sirve igual en un clon que en una carpeta copiada a mano, en Fedora o Windows. Si la app se inició a mano (`npm start`), no hay supervisor: se aplican los archivos y la web avisa que hay que reiniciar el proceso. El detalle queda en el log (botón **Logs**).
+
 ## API (solo loopback)
 
 | Endpoint | Resultado |
 |---|---|
 | `GET /api/status` | `{ connected, loggedIn, requiresQr, lastMessageAt }` |
+| `GET /api/update/status` | `{ version, installedCommit, latest: { commit, date, message } \| null, available, error? }` — consulta GitHub (último commit de `main`) |
+| `POST /api/update` | descarga el `.tar.gz` oficial de `main`, lo aplica conservando `data/` y `config.json`, corre `npm install` si cambiaron dependencias y reinicia el servicio → `{ ok, commit, deps, restarting }` \| `409` si ya hay una en curso |
 | `GET /api/qr` | `{ qrBase64 }` (PNG) o `404` si no hay QR pendiente |
 | `GET /api/documents` | lista **paginada**: `{ documents, total, offset, limit }` — `?limit=25&offset=0` y `&order=asc` (antiguos primero) |
 | `POST /api/documents/:id/download` | descarga la media a `~/WhatsAppDocs/` → `{ ok, fileName, path }` |
@@ -194,6 +207,7 @@ kiosk.sh                 # abre la web UNA vez en el navegador predeterminado
 src/
   index.js               # servidor HTTP plano + API + arranque
   baileys.js             # conexión, QR, reconexión, descarga de media
+  update.js              # actualización desde la web: baja GitHub, copia, reinicia
   store.js               # data/documents.json + chatlog.json (JSON atómico)
   diag.js                # registro de diagnóstico en data/receptor-debug.log
   printer.js             # lp/lpstat (CUPS) y SumatraPDF/Get-Printer (Windows)
@@ -201,6 +215,7 @@ src/
   web/                   # index.html, app.js, style.css
 test/
   simulate.js            # simulación sin WhatsApp (npm test)
+  update.js              # tests de la actualización (tarball real + fetch simulado)
   fake-lp.js             # lp falso para el test
 data/                    # sesión auth + documentos.json (gitignored)
 ```
@@ -218,8 +233,10 @@ El entorno de desarrollo no tiene WhatsApp real, CUPS ni systemd, así que la si
 - errores: `404` id inexistente, `409` imprimir sin descargar; QR PNG base64; persistencia atómica sin `.tmp` residuales.
 
 ```bash
-npm test    # → "SIMULACIÓN OK — todas las comprobaciones pasaron"
+npm test    # → "SIMULACIÓN OK — todas las comprobaciones pasaron" + "UPDATE OK — todas las comprobaciones pasaron"
 ```
+
+`npm test` corre también `test/update.js` (actualización desde la web): usa un `.tar.gz` real creado con el `tar` del sistema y un `fetch` simulado, y verifica la copia de archivos, que `data/`, `config.json`, `.git`, `node_modules` y `docs` queden intactos, que `npm install` corra solo si cambian dependencias, los errores (HTTP 500, npm que falla) y los endpoints `/api/update/status` y `POST /api/update` (incluido el `409` de dos actualizaciones a la vez).
 
 En la máquina Fedora, sustituye la impresora simulada por una real: `lpstat -p` y, si no hay ninguna, crea una de pruebas con `lpadmin` (`lpadmin -p test -E -P /usr/share/cups/model/...` o un filtro "Raw").
 
@@ -239,8 +256,8 @@ Las soluciones con comandos de terminal (`systemctl`, `journalctl`, `chmod`, `lp
 | Documentos anteriores no aparecen tras reiniciar | Desde esta versión se recargan solos (se guardan en `data/documents.json` y el arranque los carga). Si no aparecen, verifica que el registro exista en ese archivo |
 | Mensajes de antes de instalar el receptor | No se pueden recuperar: WhatsApp no entrega historial antiguo al protocolo. Al vincular, el receptor registra lo que el teléfono envíe en la sincronización inicial (chats recientes, no garantizado) y desde ahí en adelante |
 | Ver qué falla (documentos anteriores, conexión, descargas) | Botón **"Logs"** en la web (últimas 120 líneas de `data/receptor-debug.log`; también `data/baileys.log` con el detalle JSON del protocolo) |
-| ¿Cómo aplico una actualización? | **Re-ejecutá el instalador** (`Instalar.desktop` / `instalar.ps1`): baja la última versión `git pull` **si la carpeta es un clon Git** y REINICIA el servicio (aplica también archivos copiados a mano). El instalador descarta el `package-lock.json` que regenera `npm install` antes del pull, así que un cambio local en ese archivo ya no bloquea la actualización. Si no es un clon, copiá los archivos nuevos y reiniciá: `systemctl --user restart whatsapp-doc-receiver` / `Restart-ScheduledTask whatsapp-doc-receiver` |
-| `git pull` falla: `Unable to create '.git/index.lock'` o `cannot lock ref` | Quedó un bloqueo de un `git` anterior (pasa si se ejecutó el instalador **dos veces a la vez**). Cerrá las otras ventanas de instalación y, con teclado/SSH: `rm -f .git/index.lock` y `git pull --ff-only`. Desde esta versión el instalador usa un candado (`flock`) y avisa si ya hay otra instalación en curso |
+| ¿Cómo aplico una actualización? | Botón **Actualizar app** en la web (ver [Actualizar la app](#actualizar-la-app)): baja el código oficial de GitHub sin git y reinicia el servicio sola. El instalador (`Instalar.desktop` / `instalar.ps1`) ya no actualiza: solo instala/reinicia. Si la app corre a mano (`npm start`), reiniciá el proceso después |
+| La web dice "No se pudo actualizar: …" | Mirá el texto (p. ej. "GitHub respondió 403/500", "sin red", "falló npm install"). Reintentar cuando vuelva la red. Si el mensaje dice que el servicio no volvió a tiempo, recargá la página o `systemctl --user restart whatsapp-doc-receiver` |
 | "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. La cabecera debe mostrar `v1.1.0` |
 | No llegan mensajes | La app ve mensajes nuevos tras el enlace (+ catch-up al reconectar). Verifica que el ítem sea un documento/imagen (no un sticker/enlace) y que el registro esté en `data/documents.json` |
 | Descarga falla: media expirada | WhatsApp expira la media; la descarga solo funciona mientras la clave del mensaje siga vigente. El error se muestra en la UI |

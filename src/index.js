@@ -20,6 +20,7 @@ import os from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import QRCode from 'qrcode'
 import * as baileys from './baileys.js'
+import * as updateMod from './update.js'
 import * as store from './store.js'
 import { readJson, writeJsonAtomic, saveDownload, sanitizeFilename } from './files.js'
 import { printDocument, listPrinters } from './printer.js'
@@ -283,9 +284,11 @@ function ventanaContexto(doc) {
  * Crea la app HTTP. `api` (inyectable para tests) debe exponer:
  *   getStatus(), getQrString(), downloadMedia(message)
  */
-export function createApp({ config, api } = {}) {
+export function createApp({ config, api, updater } = {}) {
   const cfg = config || loadConfig()
   const iface = api || baileys
+  const upd = updater || updateMod
+  let actualizando = false // candado: una sola actualización a la vez
 
   return http.createServer(async (req, res) => {
     try {
@@ -306,6 +309,33 @@ export function createApp({ config, api } = {}) {
       // --- API
       if (req.method === 'GET' && p === '/api/status') {
         return json(res, 200, { ...iface.getStatus(), lastMessageAt, version: VERSION })
+      }
+
+      // --- Actualización desde la propia web (sin git; ver src/update.js)
+      if (req.method === 'GET' && p === '/api/update/status') {
+        return json(res, 200, await upd.estado())
+      }
+
+      if (req.method === 'POST' && p === '/api/update') {
+        if (actualizando) return json(res, 409, { error: 'Ya hay una actualización en curso' })
+        actualizando = true
+        try {
+          const r = await upd.aplicar()
+          const restarting = !!upd.bajoServicio()
+          json(res, 200, { ok: true, commit: r.commit, deps: !!r.deps, restarting })
+          if (restarting) {
+            // El supervisor (systemd / Tarea programada) vuelve a arrancar el
+            // proceso cuando éste sale con código 1. El retraso deja salir la
+            // respuesta HTTP y que el navegador la reciba completa.
+            setTimeout(() => upd.salirParaReiniciar({ delayMs: 800 }), 150)
+          }
+          return
+        } catch (e) {
+          dbg('ERROR actualización:', e?.stack || String(e))
+          return json(res, 500, { error: e?.message || String(e) })
+        } finally {
+          actualizando = false
+        }
       }
 
       if (req.method === 'GET' && p === '/api/qr') {

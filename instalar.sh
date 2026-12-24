@@ -5,12 +5,13 @@
 # Qué hace (sin pedir nada al usuario):
 #   1. Verifica/instala Node.js 20+ y cups-client (si hay sudo sin contraseña).
 #   2. npm install (baileys + pino + qrcode).
-#   3. Si la carpeta es un clon Git, ACTUALIZA el código (git pull).
-#   4. Genera e instala el servicio systemd de USUARIO y lo REINICIA (aplica
-#      el código nuevo aunque ya estuviera corriendo).
-#   5. Configura la apertura AUTOMÁTICA en el navegador predeterminado (una vez,
+#   3. Genera e instala el servicio systemd de USUARIO y lo REINICIA.
+#   4. Configura la apertura AUTOMÁTICA en el navegador predeterminado (una vez,
 #      sin pantalla completa) para el próximo login + acceso directo para reabrir.
-#   6. Espera la web y la abre para escanear el QR de WhatsApp.
+#   5. Espera la web y la abre para escanear el QR de WhatsApp.
+#
+# Este instalador ya NO actualiza el código (no usa git): las actualizaciones se
+# hacen desde la web con el botón "Actualizar app" (ver src/update.js).
 #
 # Sin teclado: los mensajes van por ventanas zenity (mouse) y todo el detalle
 # queda en instalar.log dentro de la carpeta del proyecto.
@@ -41,8 +42,8 @@ log "=== Instalación de whatsapp-doc-receiver (carpeta: $DIR) ==="
 cd "$DIR" || { aviso error "No se pudo entrar en $DIR"; exit 1; }
 
 # ---------------------------------------------------------------------------
-# 0) Una sola instalación a la vez: dos dobles clics seguidos se pisan el .git
-#    y npm entre sí (index.lock, refs) y la actualización termina fallando.
+# 0) Una sola instalación a la vez: dos dobles clics seguidos corren npm y
+#    escriben archivos en paralelo y se pisan entre sí.
 #    El candado vive en /tmp (no ensucia el repo) y se libera al salir.
 # ---------------------------------------------------------------------------
 if command -v flock >/dev/null 2>&1; then
@@ -95,30 +96,6 @@ if ! npm install --no-audit --no-fund --loglevel=error >>"$LOG" 2>&1; then
   exit 1
 fi
 log "Dependencias OK"
-
-# ---------------------------------------------------------------------------
-# 3-bis) Actualizar código: si la carpeta es un clon Git, baja la última
-# versión del repositorio (con esto doble clic en Instalar.desktop = actualizar).
-# Si no es un clon, avisa (la actualización se hace copiando los archivos).
-# ---------------------------------------------------------------------------
-if [ -d "$DIR/.git" ]; then
-  if ! command -v git >/dev/null 2>&1; then
-    aviso error "La carpeta es un clon Git pero 'git' no está instalado.\n(Una vez, con teclado: sudo dnf install git)"
-  else
-    # package-lock.json lo regenera 'npm install' en cada corrida. Si quedó
-    # modificado, git rechaza el pull ("los cambios locales serán sobrescritos")
-    # y la actualización no entra. Se descarta SOLO ese archivo generado; el
-    # código, package.json y el resto de cambios locales quedan intactos.
-    git -C "$DIR" checkout -- package-lock.json >>"$LOG" 2>&1 || true
-    if git -C "$DIR" pull --ff-only origin main >>"$LOG" 2>&1; then
-      log "Código actualizado: $(git -C "$DIR" log -1 --format='%h %s')"
-    else
-      aviso error "Falló 'git pull' de $DIR (cambios locales, bloqueo .git/index.lock o sin red).\nSe continúa con lo que hay en $DIR — revisá $LOG\n\nSi el log menciona 'index.lock': borrá el archivo .git/index.lock y volvé a ejecutar este instalador."
-    fi
-  fi
-else
-  aviso info "La carpeta NO es un clon Git: se usa el código que ya está en $DIR.\nPara actualizar: copiá los archivos nuevos (src/ y la raíz) sobre esta carpeta — este instalador igual REINICIA el servicio y los aplica.\n\nPara actualizaciones de un clic en el futuro, cloná en una carpeta nueva:\n\n  git clone https://github.com/TheAbsdag/whatsapp-doc-receiver.git\n  (y copiá la carpeta data/ de la instalación actual para conservar sesión y documentos)"
-fi
 
 # ---------------------------------------------------------------------------
 # 4) Servicio systemd de usuario (con node real y ruta real del proyecto)

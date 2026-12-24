@@ -9,6 +9,7 @@ data/
 *.log
 *.tmp
 test/.tmp/
+test/.tmp-update/
 instalacion.log
 instalacion-windows.log
 dist/

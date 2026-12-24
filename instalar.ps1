@@ -2,7 +2,8 @@
   Instalador de UN CLIC para Windows (sin CUPS ni systemd).
   Equivalente de instalar.sh:
     - verifica Node 20+ y hace npm install
-    - si la carpeta es un clon Git, ACTUALIZA el código (git pull --ff-only)
+    - NO actualiza el código (no usa git): las actualizaciones se hacen desde
+      la web con el botón "Actualizar app" (ver src/update.js)
     - registra/arranca la tarea "whatsapp-doc-receiver" y la REINICIA
       (así aplica código nuevo aunque ya estuviera corriendo)
     - registra "whatsapp-doc-web": abre el NAVEGADOR PREDETERMINADO con la web
@@ -37,19 +38,6 @@ Log 'npm install… (puede tardar la primera vez)'
 & npm.cmd install --no-audit --no-fund *>> $LOG
 if ($LASTEXITCODE -ne 0) { throw "Falló 'npm install'. Revisá $LOG" }
 Log 'Dependencias OK'
-
-# --------------------------- 2-bis) actualizar código (si es un clon Git)
-if (Test-Path (Join-Path $DIR '.git')) {
-  Log 'Actualizando código desde el repositorio…'
-  git -C $DIR pull --ff-only origin main *>> $LOG
-  if ($LASTEXITCODE -ne 0) {
-    Log 'Aviso: no se pudo actualizar desde Git (cambios locales o sin red); se sigue con el código existente'
-  } else {
-    Log "Código actualizado: $(git -C $DIR log -1 --format='%h %s')"
-  }
-} else {
-  Log 'Aviso: la carpeta NO es un clon Git; se usa el código existente (copiá los archivos nuevos o cloná el repo para que doble clic = actualizar)'
-}
 
 # ------------------------------------------- 3) tarea del servicio (on-logon
 $accion = New-ScheduledTaskAction -Execute (Get-Command node).Source -Argument "`"$DIR\src\index.js`"" -WorkingDirectory $DIR
