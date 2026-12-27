@@ -692,7 +692,11 @@ function limpiarFiltros() {
 // ---------------------------------------------------------------------------
 // Panel lateral de vista previa + contexto
 // ---------------------------------------------------------------------------
-function construirPreviewArchivo(doc) {
+function puedeAbrirEnGrande(doc) {
+  return !!doc && doc.status === 'downloaded' && !contextoDescargando && !descargasEnCurso.has(doc.id);
+}
+
+function construirPreviewArchivo(doc, { enlaceExterno = true } = {}) {
   const tipo = tipoDe(doc);
   const url = urlArchivo(doc);
   if (tipo === 'pdf') {
@@ -711,21 +715,54 @@ function construirPreviewArchivo(doc) {
   caja.className = 'preview-message';
   const texto = document.createElement('p');
   texto.textContent = `Vista previa no disponible para archivos .${extDe(doc) || 'desconocidos'} (solo PDF e imágenes).`;
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.target = '_blank';
-  enlace.rel = 'noopener';
-  enlace.className = 'btn';
-  enlace.textContent = 'Abrir en una pestaña nueva';
-  caja.append(texto, enlace);
+  caja.appendChild(texto);
+  if (enlaceExterno) {
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.target = '_blank';
+    enlace.rel = 'noopener';
+    enlace.className = 'btn';
+    enlace.textContent = 'Abrir en una pestaña nueva';
+    caja.appendChild(enlace);
+  }
   return caja;
+}
+
+function actualizarAforoPreview(doc, clickeable) {
+  const cont = $('#contexto-preview');
+  const ayuda = $('#preview-ayuda');
+  if (clickeable) {
+    cont.setAttribute('role', 'button');
+    cont.tabIndex = 0;
+    cont.setAttribute('aria-label', `Ver en grande: ${doc.filename || 'documento'}`);
+    cont.title = 'Haz clic para ver en grande';
+  } else {
+    cont.removeAttribute('role');
+    cont.removeAttribute('tabindex');
+    cont.removeAttribute('aria-label');
+    cont.removeAttribute('title');
+  }
+  if (ayuda) {
+    ayuda.textContent = clickeable
+      ? 'Haz clic en la vista previa para verla en grande.'
+      : doc
+        ? contextoDescargando
+          ? 'Puedes revisarlo en grande cuando termine la descarga.'
+          : 'Cuando la descarga termine, pulsa la vista previa para verla en grande.'
+        : 'Puedes revisarlo en grande antes de imprimir.';
+  }
 }
 
 function mostrarPreviewDrawer(doc) {
   const cont = $('#contexto-preview');
   cont.textContent = '';
-  if (!doc) return;
-  if (contextoDescargando || doc.status !== 'downloaded') {
+  if (!doc) {
+    actualizarAforoPreview(null, false);
+    return;
+  }
+  const clickeable = puedeAbrirEnGrande(doc);
+  actualizarAforoPreview(doc, clickeable);
+  if (!clickeable) {
     const p = document.createElement('p');
     p.className = 'aviso';
     p.textContent = contextoDescargando
@@ -734,7 +771,7 @@ function mostrarPreviewDrawer(doc) {
     cont.appendChild(p);
     return;
   }
-  cont.appendChild(construirPreviewArchivo(doc));
+  cont.appendChild(construirPreviewArchivo(doc, { enlaceExterno: false }));
 }
 
 function actualizarBotonesDrawer() {
@@ -1035,9 +1072,21 @@ function instalarEventos() {
   // Panel lateral
   $('#contexto-cerrar').addEventListener('click', () => cerrarContexto());
   $('#contexto-scrim').addEventListener('click', () => cerrarContexto());
-  $('#preview-ampliar').addEventListener('click', () => {
+  const abrirGrandeDesdeDrawer = () => {
     const doc = contextoDoc;
-    if (doc && doc.status === 'downloaded' && !contextoDescargando && !descargasEnCurso.has(doc.id)) abrirPreviewAmpliado(doc);
+    if (puedeAbrirEnGrande(doc)) abrirPreviewAmpliado(doc);
+  };
+  $('#preview-ampliar').addEventListener('click', abrirGrandeDesdeDrawer);
+  $('#contexto-preview').addEventListener('click', (ev) => {
+    if (!puedeAbrirEnGrande(contextoDoc)) return;
+    ev.preventDefault();
+    abrirGrandeDesdeDrawer();
+  });
+  $('#contexto-preview').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (!puedeAbrirEnGrande(contextoDoc)) return;
+    ev.preventDefault();
+    abrirGrandeDesdeDrawer();
   });
   $('#contexto-imprimir').addEventListener('click', () => {
     if (contextoDoc) imprimirDesdeVista(contextoDoc);
