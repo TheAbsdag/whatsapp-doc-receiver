@@ -419,7 +419,8 @@ button { color: inherit; }
 @media (max-width: 780px) {
   .appbar-inner { padding: 11px 16px; align-items: flex-start; }
   .brand h1 { font-size: 16px; }
-  .printer-chip { display: none; }
+  .printer-chip { padding: 6px; max-width: 44px; min-width: 44px; min-height: 44px; justify-content: center; }
+  .printer-chip span { display: none; }
   .page { padding: 20px 14px 88px; }
   .intro { align-items: flex-start; flex-direction: column; gap: 13px; }
   .qr-panel { flex-direction: column; align-items: flex-start; }
@@ -453,7 +454,7 @@ button { color: inherit; }
   .btn, .paginador button { min-height: 48px; padding-left: 15px; padding-right: 15px; font-size: 13.5px; }
   .seg-btn { min-height: 46px; padding-left: 14px; padding-right: 14px; font-size: 14px; }
   .icon-btn, .queue-btn { min-height: 48px; min-width: 48px; }
-  .printer-chip { min-height: 48px; }
+  .printer-chip { min-height: 48px; min-width: 48px; }
   .search-wrap input, .sort-wrap select, .printer-body select { min-height: 48px; font-size: 16px; }
   .seg-btn .count { font-size: 12px; }
   .file-link { font-size: 15.5px; padding: 3px 0; }

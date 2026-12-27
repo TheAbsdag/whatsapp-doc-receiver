@@ -43,6 +43,8 @@ const estado = {
 let sock = null
 let intento = 0
 let timerReconexion = null
+let cadenaHistorial = Promise.resolve()
+const TAMANO_TANDA_HISTORIAL = 200
 
 export function getStatus() {
   return {
@@ -225,52 +227,109 @@ async function conectar(handlers) {
     }
   })
 
-  // Despacha una lista de mensajes a los handlers: documentos al registro y
-  // contexto del chat al log acotado. Los dos stores se deduplican por id, así
-  // que es seguro que un mismo mensaje llegue por varias vías (historial,
-  // catch-up y tiempo real).
+  // Procesa UN mensaje: documentos al registro y contexto del chat al log
+  // acotado. Los dos stores se deduplican por id, así que es seguro que un
+  // mismo mensaje llegue por varias vías (historial, catch-up y tiempo real).
+  // En modo lote (`batch`) no se escribe disco por mensaje ni se registra cada
+  // texto: el historial se persiste e informa una vez por tanda.
+  const procesarMensaje = (msg, origen, { batch = false, silencioso = false } = {}) => {
+    const id = msg?.key?.id || '(sin id)'
+    const jid = msg?.key?.remoteJid || '(sin jid)'
+    let contexto = false
+    let documento = false
+
+    // ¿Notificación de historial de WhatsApp? Log del antes/después: si se
+    // ve aquí pero NO llega 'messaging-history.set', el fallo es interno de
+    // Baileys (descarga/descifrado del blob).
+    const histNotif = msg?.message?.protocolMessage?.historySyncNotification
+    if (histNotif && !silencioso) {
+      dbg(`BAILEYS [${origen}] notificación de SINCRONIZACIÓN DE HISTORIAL recibida:`, {
+        syncType: histNotif.syncType,
+        id,
+        jid,
+      })
+    }
+
+    const infoDoc = extraerDocumento(msg)
+    if (handlers.onChatMessage && esContexto(msg)) {
+      const ts = msg.messageTimestamp ? Number(msg.messageTimestamp) * 1000 : Date.now()
+      const ch = extraerChat(msg)
+      handlers.onChatMessage(msg, {
+        remoteJid: jid,
+        participant: msg.key?.participant || '',
+        fromMe: !!msg.key.fromMe,
+        ts: new Date(ts).toISOString(),
+        ...ch,
+      }, { batch })
+      contexto = true
+      if (!silencioso) {
+        dbg(`BAILEYS [${origen}] contexto:`, { id, jid, kind: ch.kind, filename: ch.filename || '', texto: ch.text.slice(0, 80) })
+      }
+    } else if (!infoDoc && !silencioso) {
+      dbg(`BAILEYS [${origen}] mensaje SIN contenido registrable:`, { id, jid, tieneProtocolo: !!(msg?.message?.protocolMessage) })
+    }
+
+    if (infoDoc && handlers.onDocument) {
+      handlers.onDocument(msg, infoDoc, { batch })
+      documento = true
+      if (!silencioso) {
+        dbg(`BAILEYS [${origen}] DOCUMENTO registrado:`, { id, jid, filename: infoDoc.filename, mime: infoDoc.mime, size: infoDoc.size, fromMe: !!msg.key.fromMe })
+      }
+    }
+    return { contexto, documento }
+  }
+
   const despachar = (messages, origen) => {
-    for (const msg of messages) {
+    for (const msg of messages || []) {
       try {
-        const id = msg?.key?.id || '(sin id)'
-        const jid = msg?.key?.remoteJid || '(sin jid)'
-
-        // ¿Notificación de historial de WhatsApp? Log del antes/después: si se
-        // ve aquí pero NO llega 'messaging-history.set', el fallo es interno de
-        // Baileys (descarga/descifrado del blob).
-        const histNotif = msg?.message?.protocolMessage?.historySyncNotification
-        if (histNotif) {
-          dbg(`BAILEYS [${origen}] notificación de SINCRONIZACIÓN DE HISTORIAL recibida:`, {
-            syncType: histNotif.syncType,
-            id,
-            jid,
-          })
-        }
-
-        const infoDoc = extraerDocumento(msg)
-        if (handlers.onChatMessage && esContexto(msg)) {
-          const ts = msg.messageTimestamp ? Number(msg.messageTimestamp) * 1000 : Date.now()
-          const ch = extraerChat(msg)
-          handlers.onChatMessage(msg, {
-            remoteJid: jid,
-            participant: msg.key?.participant || '',
-            fromMe: !!msg.key.fromMe,
-            ts: new Date(ts).toISOString(),
-            ...ch,
-          })
-          dbg(`BAILEYS [${origen}] contexto:`, { id, jid, kind: ch.kind, filename: ch.filename || '', texto: ch.text.slice(0, 80) })
-        } else if (!infoDoc) {
-          dbg(`BAILEYS [${origen}] mensaje SIN contenido registrable:`, { id, jid, tieneProtocolo: !!(msg?.message?.protocolMessage) })
-        }
-
-        if (infoDoc && handlers.onDocument) {
-          handlers.onDocument(msg, infoDoc)
-          dbg(`BAILEYS [${origen}] DOCUMENTO registrado:`, { id, jid, filename: infoDoc.filename, mime: infoDoc.mime, size: infoDoc.size, fromMe: !!msg.key.fromMe })
-        }
+        procesarMensaje(msg, origen)
       } catch (e) {
         dbg(`ERROR BAILEYS [${origen}] procesando mensaje ${msg?.key?.id || '?'}:`, e?.stack || String(e))
       }
     }
+  }
+
+  // Lotes grandes (historial al vincular o catch-up): se procesan por tandas
+  // pequeñas cediendo el event loop entre ellas. Así /api/status y la web
+  // siguen respondiendo aunque WhatsApp entregue miles de mensajes de golpe.
+  const procesarLote = async (messages, origen) => {
+    const total = messages?.length || 0
+    const inicio = Date.now()
+    let chats = 0
+    let docs = 0
+    let errores = 0
+    for (let i = 0; i < total; i++) {
+      try {
+        const r = procesarMensaje(messages[i], origen, { batch: true, silencioso: true })
+        if (r.contexto) chats++
+        if (r.documento) docs++
+      } catch (e) {
+        errores++
+        dbg(`ERROR BAILEYS [${origen}] procesando mensaje ${messages[i]?.key?.id || '?'}:`, e?.stack || String(e))
+      }
+      const esFin = i === total - 1
+      if ((i + 1) % TAMANO_TANDA_HISTORIAL === 0 || esFin) {
+        try {
+          handlers.onHistoryProgress?.({ origen, procesados: i + 1, total, chats, docs, errores })
+        } catch (e) {
+          dbg(`ERROR BAILEYS [${origen}] guardando progreso del lote:`, e?.stack || String(e))
+        }
+        // Ceder el event loop para atender HTTP, timers y el WebSocket.
+        if (!esFin) await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+    }
+    const resumen = { origen, total, chats, docs, errores, duracionMs: Date.now() - inicio }
+    try { handlers.onHistoryEnd?.(resumen) } catch (e) {
+      dbg(`ERROR BAILEYS [${origen}] cerrando lote:`, e?.stack || String(e))
+    }
+    dbg('BAILEYS lote procesado:', resumen)
+  }
+
+  const encolarLote = (messages, origen) => {
+    if (!Array.isArray(messages) || !messages.length) return
+    cadenaHistorial = cadenaHistorial
+      .then(() => procesarLote(messages, origen))
+      .catch((e) => dbg(`ERROR BAILEYS [${origen}] procesando lote:`, e?.stack || String(e)))
   }
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
@@ -281,7 +340,11 @@ async function conectar(handlers) {
     dbg(`BAILEYS messages.upsert:`, { type, cantidad: messages?.length || 0 })
     if (type !== 'notify' && type !== 'append') return
     if (handlers.onMessage) handlers.onMessage()
-    despachar(messages, `upsert:${type}`)
+    if (type === 'append' && (messages?.length || 0) > TAMANO_TANDA_HISTORIAL) {
+      encolarLote(messages, `upsert:${type}`)
+    } else {
+      despachar(messages, `upsert:${type}`)
+    }
   })
 
   // B: historial sincronizado que el teléfono envía al vincular un dispositivo
@@ -299,7 +362,7 @@ async function conectar(handlers) {
     // El historial trae los nombres de los contactos: guardarlos antes de
     // registrar los mensajes, para que el remitente salga legible.
     for (const c of contacts || []) guardarContacto(c)
-    if (Array.isArray(messages) && messages.length) despachar(messages, 'historial')
+    if (Array.isArray(messages) && messages.length) encolarLote(messages, 'historial')
     else dbg('BAILEYS messaging-history.set sin mensajes (solo chats/contactos)')
   })
 }

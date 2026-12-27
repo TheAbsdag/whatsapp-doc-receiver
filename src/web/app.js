@@ -46,10 +46,11 @@ function fechaDe(iso) {
 const fmtHora = (iso) => shortDateTimeFmt.format(fechaDe(iso));
 const fmtHoraSolo = (date) => timeFmt.format(date);
 const claveDia = (date) => dayKeyFmt.format(date);
-const hoyClave = claveDia(new Date());
-const ayerClave = claveDia(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - 1));
 
 function encabezadoDia(date) {
+  const ahora = new Date();
+  const hoyClave = claveDia(ahora);
+  const ayerClave = claveDia(new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 1));
   const clave = claveDia(date);
   const largo = longDateFmt.format(date);
   if (clave === hoyClave) return { visual: `Hoy · ${largo}`, accesible: `Hoy, ${largo}` };
@@ -165,6 +166,7 @@ let previewDoc = null;
 let focoPreview = null;
 let mensajeUltimoTrabajo = '';
 const focosModales = new Map();
+const descargasEnCurso = new Map();
 
 function paramsDocumentos({ limit = PAGE, offset = state.pagina * PAGE, tipo = state.tipo, origen = state.origen, q = state.q, orden = state.orden } = {}) {
   const p = new URLSearchParams();
@@ -385,19 +387,20 @@ function actualizarBotonesImpresion() {
 }
 
 function actualizarBotonesVista() {
-  const pintar = (btn, doc) => {
+  const descargando = (id) => descargasEnCurso.has(id) || (id === contextoDocId && contextoDescargando);
+  const pintar = (btn, doc, requiereListo = false) => {
     if (!btn || !doc) return;
     const est = estadoImpresionDoc(doc.id);
-    btn.disabled = !!est || (doc === contextoDoc && contextoDescargando);
+    btn.disabled = !!est || descargando(doc.id) || (requiereListo && doc.status !== 'downloaded');
     btn.innerHTML = `${ICONOS.printer}${esc(labelImpresion(doc.id))}`;
   };
   if (!$('#contexto-imprimir')) return;
-  pintar($('#contexto-imprimir'), contextoDoc);
-  pintar($('#preview-imprimir'), previewDoc);
+  pintar($('#contexto-imprimir'), contextoDoc, true);
+  pintar($('#preview-imprimir'), previewDoc, true);
   if ($('#preview-ampliar')) {
-    const descargando = contextoDescargando || !contextoDoc || contextoDoc.status !== 'downloaded';
-    $('#preview-ampliar').disabled = descargando;
-    $('#contexto-descargar').disabled = !!contextoDescargando;
+    const enCurso = !contextoDoc || descargando(contextoDoc.id);
+    $('#preview-ampliar').disabled = enCurso || contextoDoc.status !== 'downloaded';
+    $('#contexto-descargar').disabled = enCurso;
   }
 }
 
@@ -418,16 +421,37 @@ function pintarCola(e) {
   actualizarBotonesImpresion();
 }
 
-async function descargarDoc(doc) {
-  const r = await api(`/api/documents/${encodeURIComponent(doc.id)}/download`, { method: 'POST' });
-  actualizarDocLocal(doc.id, { status: 'downloaded' });
-  return r;
+function asegurarDescarga(doc) {
+  const id = doc.id;
+  if (descargasEnCurso.has(id)) return descargasEnCurso.get(id);
+  const promesa = (async () => {
+    const r = await api(`/api/documents/${encodeURIComponent(id)}/download`, { method: 'POST' });
+    actualizarDocLocal(id, { status: 'downloaded' });
+    return r;
+  })();
+  descargasEnCurso.set(id, promesa);
+  const terminar = () => {
+    if (descargasEnCurso.get(id) === promesa) descargasEnCurso.delete(id);
+    actualizarBotonesVista();
+  };
+  promesa.then(terminar, terminar);
+  return promesa;
 }
 
 const cola = crearColaImpresion({
   procesar: async (doc) => {
-    if (doc.status !== 'downloaded') await descargarDoc(doc);
-    const r = await api(`/api/documents/${encodeURIComponent(doc.id)}/print`, { method: 'POST' });
+    if (doc.status !== 'downloaded' || descargasEnCurso.has(doc.id)) await asegurarDescarga(doc);
+    const pedirImpresion = () => api(`/api/documents/${encodeURIComponent(doc.id)}/print`, { method: 'POST' });
+    let r;
+    try {
+      r = await pedirImpresion();
+    } catch (e) {
+      // El archivo pudo borrarse después de encolar (limpieza manual/automática).
+      if (!/no está descargado/i.test(e.message || '')) throw e;
+      actualizarDocLocal(doc.id, { status: 'pending' });
+      await asegurarDescarga({ ...doc, status: 'pending' });
+      r = await pedirImpresion();
+    }
     mensajeUltimoTrabajo = r.message || 'Solicitud de impresión enviada.';
   },
   alCambiar: pintarCola,
@@ -581,6 +605,20 @@ function renderPagina() {
   $('#btn-next').disabled = state.pagina >= totalPaginas - 1;
 }
 
+function capturarFocoLista() {
+  const el = document.activeElement;
+  if (!el || !$('#lista').contains(el) || !el.dataset.accion) return null;
+  return { accion: el.dataset.accion, id: el.dataset.id };
+}
+
+function restaurarFocoLista(foco) {
+  if (!foco) return;
+  const boton = $$('#lista button[data-accion]').find(
+    (b) => b.dataset.accion === foco.accion && b.dataset.id === foco.id && !b.disabled,
+  );
+  if (boton) boton.focus({ preventScroll: true });
+}
+
 function detectarNovedades(st, docNuevo) {
   const estadoClave = st.requiresQr ? 'qr' : st.connected ? 'ok' : 'recon';
   if (!primeraCarga) {
@@ -606,14 +644,17 @@ async function refresh({ auto = false } = {}) {
     if (!auto) refrescoPendiente = true;
     return;
   }
-  if (auto && (hayCapaAbierta() || $('#lista').contains(document.activeElement) || $('#busqueda') === document.activeElement)) return;
+  if (auto && (hayCapaAbierta() || $('#busqueda') === document.activeElement)) return;
   refrescando = true;
   try {
     const [st, data, nuevos] = await Promise.all([
       api('/api/status'),
       fetchDocumentos(),
-      fetchDocumentos({ limit: 1, offset: 0 }),
+      // La novedad se detecta sobre el historial completo, sin los filtros ni
+      // el orden de la vista actual (si no, con "antiguos primero" no avisa).
+      fetchDocumentos({ limit: 1, offset: 0, tipo: 'todos', origen: 'ambos', q: '', orden: 'desc' }),
     ]);
+    const focoLista = capturarFocoLista();
     state.docsTotal = data.total ?? 0;
     state.docs = data.documents || [];
     renderEstado(st);
@@ -621,6 +662,7 @@ async function refresh({ auto = false } = {}) {
     actualizarEstadoControles();
     renderResumen(data);
     renderLista(state.docs);
+    restaurarFocoLista(focoLista);
     renderPagina();
     detectarNovedades(st, nuevos.documents?.[0]);
   } catch (e) {
@@ -785,7 +827,7 @@ async function abrirContexto(docId) {
   }
 
   const actual = contextoDoc || base;
-  if (actual.status === 'downloaded') {
+  if (actual.status === 'downloaded' && !descargasEnCurso.has(docId)) {
     mostrarPreviewDrawer(actual);
     actualizarBotonesDrawer();
     return;
@@ -797,7 +839,7 @@ async function abrirContexto(docId) {
   mostrarPreviewDrawer(actual);
   actualizarBotonesDrawer();
   try {
-    await descargarDoc(actual);
+    await asegurarDescarga(actual);
     if (token !== contextoSolicitud) return;
     const docActualizado = contextoDoc || actual;
     mostrarPreviewDrawer(docActualizado);
@@ -995,7 +1037,7 @@ function instalarEventos() {
   $('#contexto-scrim').addEventListener('click', () => cerrarContexto());
   $('#preview-ampliar').addEventListener('click', () => {
     const doc = contextoDoc;
-    if (doc && doc.status === 'downloaded' && !contextoDescargando) abrirPreviewAmpliado(doc);
+    if (doc && doc.status === 'downloaded' && !contextoDescargando && !descargasEnCurso.has(doc.id)) abrirPreviewAmpliado(doc);
   });
   $('#contexto-imprimir').addEventListener('click', () => {
     if (contextoDoc) imprimirDesdeVista(contextoDoc);
@@ -1005,9 +1047,11 @@ function instalarEventos() {
     if (!doc) return;
     $('#contexto-descargar').disabled = true;
     try {
-      const r = await descargarDoc(doc);
+      const r = await asegurarDescarga(doc);
+      $('#contexto-aviso').hidden = true;
+      $('#contexto-aviso').textContent = '';
       setMensaje(`Descargado: ${r.fileName}`);
-      mostrarPreviewDrawer(contextoDoc);
+      mostrarPreviewDrawer(contextoDoc || doc);
       actualizarBotonesDrawer();
     } catch (e) {
       $('#contexto-aviso').hidden = false;

@@ -214,9 +214,10 @@ src/
   diag.js                # registro de diagnóstico en data/receptor-debug.log
   printer.js             # lp/lpstat (CUPS) y SumatraPDF/Get-Printer (Windows)
   files.js               # saneado de nombres, colisiones, escritura atómica
-  web/                   # index.html, app.js, style.css
+  web/                   # index.html, app.js, queue.js, style.css
 test/
   simulate.js            # simulación sin WhatsApp (npm test)
+  queue.js               # cola FIFO de impresión del cliente (npm test)
   update.js              # tests de la actualización (tarball real + fetch simulado)
   fake-lp.js             # lp falso para el test
 data/                    # sesión auth + documentos.json (gitignored)
@@ -232,13 +233,14 @@ El entorno de desarrollo no tiene WhatsApp real, CUPS ni systemd, así que la si
 - **impresión** con un `lp` simulado (verifica argumentos `-d impresora -- archivo`), y el fallo de CUPS se reporta en `message`;
 - **paginación** (`limit`/`offset`/`total`, `order=asc`), **contexto de chat** (`/api/chat/:jid/messages`, recorte a 10), **vista previa** (`/api/documents/:id/file`: 200/409/403, contenido correcto) y **recuperación del historial tras un reinicio simulado** (store recargado de disco);
 - **ventana por documento**: 4 mensajes antes + hasta 4 después (tope), mensajes entre archivos que cuentan para ambos, alias teléfono ↔ `@lid`, nombres legibles y reconstrucción desde el chatlog para documentos viejos;
+- **filtros por origen y búsqueda**, con conteos recíprocos, y **persistencia por lotes** para que la sincronización de historial no reescriba disco por cada mensaje;
 - errores: `404` id inexistente, `409` imprimir sin descargar; QR PNG base64; persistencia atómica sin `.tmp` residuales.
 
 ```bash
-npm test    # → "SIMULACIÓN OK — todas las comprobaciones pasaron" + "UPDATE OK — todas las comprobaciones pasaron"
+npm test    # → SIMULACIÓN OK + COLA DE IMPRESIÓN OK + UPDATE OK
 ```
 
-`npm test` corre también `test/update.js` (actualización desde la web): usa un `.tar.gz` real creado con el `tar` del sistema y un `fetch` simulado, y verifica la copia de archivos, que `data/`, `config.json`, `.git`, `node_modules` y `docs` queden intactos, que `npm install` corra solo si cambian dependencias, los errores (HTTP 500, npm que falla) y los endpoints `/api/update/status` y `POST /api/update` (incluido el `409` de dos actualizaciones a la vez).
+`npm test` corre también `test/queue.js` (FIFO, deduplicación, callbacks de la vista previa y errores) y `test/update.js` (actualización desde la web): usa un `.tar.gz` real creado con el `tar` del sistema y un `fetch` simulado, y verifica la copia de archivos, que `data/`, `config.json`, `.git`, `node_modules` y `docs` queden intactos, que `npm install` corra solo si cambian dependencias, los errores (HTTP 500, npm que falla) y los endpoints `/api/update/status` y `POST /api/update` (incluido el `409` de dos actualizaciones a la vez).
 
 En la máquina Fedora, sustituye la impresora simulada por una real: `lpstat -p` y, si no hay ninguna, crea una de pruebas con `lpadmin` (`lpadmin -p test -E -P /usr/share/cups/model/...` o un filtro "Raw").
 
@@ -257,10 +259,11 @@ Las soluciones con comandos de terminal (`systemctl`, `journalctl`, `chmod`, `lp
 | Sesión desvinculada / otro teléfono | La app lo detecta (`DisconnectReason.loggedOut`), limpia `data/auth/` y muestra un QR fresco en la web. Si no aparece: `systemctl --user restart whatsapp-doc-receiver` |
 | Documentos anteriores no aparecen tras reiniciar | Desde esta versión se recargan solos (se guardan en `data/documents.json` y el arranque los carga). Si no aparecen, verifica que el registro exista en ese archivo |
 | Mensajes de antes de instalar el receptor | No se pueden recuperar: WhatsApp no entrega historial antiguo al protocolo. Al vincular, el receptor registra lo que el teléfono envíe en la sincronización inicial (chats recientes, no garantizado) y desde ahí en adelante |
-| Ver qué falla (documentos anteriores, conexión, descargas) | Botón **"Logs"** en la web (últimas 120 líneas de `data/receptor-debug.log`; también `data/baileys.log` con el detalle JSON del protocolo) |
+| Ver qué falla (documentos anteriores, conexión, descargas) | **Sistema → Ver logs** en la web (últimas 120 líneas de `data/receptor-debug.log`; también `data/baileys.log` con el detalle JSON del protocolo) |
 | ¿Cómo aplico una actualización? | **Sistema → Actualizar app** en la web (ver [Actualizar la app](#actualizar-la-app)): baja el código oficial de GitHub sin git y reinicia el servicio sola. El instalador (`Instalar.desktop` / `instalar.ps1`) ya no actualiza: solo instala/reinicia. Si la app corre a mano (`npm start`), reiniciá el proceso después |
 | La web dice "No se pudo actualizar: …" | Mirá el texto (p. ej. "GitHub respondió 403/500", "sin red", "falló npm install"). Reintentar cuando vuelva la red. Si el mensaje dice que el servicio no volvió a tiempo, recargá la página o `systemctl --user restart whatsapp-doc-receiver` |
-| "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. La cabecera debe mostrar `v1.1.0` |
+| "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. En **Sistema** debe aparecer la versión actual |
+| Al vincular por primera vez la web tarda en responder | WhatsApp envía un lote grande de historial (puede incluir miles de mensajes). Es normal que la sincronización tarde; el receptor procesa el lote por tandas para que la web y el estado sigan respondiendo mientras termina |
 | No llegan mensajes | La app ve mensajes nuevos tras el enlace (+ catch-up al reconectar). Verifica que el ítem sea un documento/imagen (no un sticker/enlace) y que el registro esté en `data/documents.json` |
 | Descarga falla: media expirada | WhatsApp expira la media; la descarga solo funciona mientras la clave del mensaje siga vigente. El error se muestra en la UI |
 | "Impresora no encontrada" | `lpstat -p` / `lpadmin -p NOMBRE -E`; prueba `lp -d NOMBRE ~/WhatsAppDocs/archivo.pdf`. Revisa que `cups-client` esté instalado: `dnf list installed cups-client` |

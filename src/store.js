@@ -18,10 +18,13 @@ const CHAT_MAX_TOTAL = 400 // tope global (40 chats con 10 mensajes, aprox.)
 
 let docs = [] // más recientes primero
 let chat = {} // jid → [msg, ...] más reciente primero
+let docsSucios = false
+let chatSucia = false
 
 export function load() {
   const data = readJson(FILE, null)
   docs = Array.isArray(data) ? data : []
+  docsSucios = false
   if (!Array.isArray(data)) save()
   return docs
 }
@@ -40,25 +43,28 @@ export function get(id) {
 }
 
 /** Agrega un registro. Idempotente por id: si ya existe, no lo duplica. */
-export function add(record) {
+export function add(record, { persist = true } = {}) {
   const existente = get(record.id)
   if (existente) return existente
   docs.unshift(record)
-  save()
+  if (persist) save()
+  else docsSucios = true
   return record
 }
 
 /** Aplica un parche a un registro y persiste. Devuelve null si no existe. */
-export function update(id, patch) {
+export function update(id, patch, { persist = true } = {}) {
   const doc = get(id)
   if (!doc) return null
   Object.assign(doc, patch)
-  save()
+  if (persist) save()
+  else docsSucios = true
   return doc
 }
 
 export function save() {
   writeJsonAtomic(FILE, docs)
+  docsSucios = false
 }
 
 // ---------------------------------------------------------------------------
@@ -68,6 +74,7 @@ export function save() {
 export function chatLoad() {
   const data = readJson(CHAT_FILE, null)
   chat = data && typeof data === 'object' && !Array.isArray(data) ? data : {}
+  chatSucia = false
   return chat
 }
 
@@ -76,7 +83,7 @@ export function chatLoad() {
  * sumo CHAT_POR_JID mensajes y el log global CHAT_MAX_TOTAL (se descartan los
  * más antiguos de los chats con menos actividad).
  */
-export function chatAdd({ id, remoteJid, participant = '', fromMe = false, ts, kind = 'otro', text = '', filename = '', mime = '' }) {
+export function chatAdd({ id, remoteJid, participant = '', fromMe = false, ts, kind = 'otro', text = '', filename = '', mime = '' }, { persist = true } = {}) {
   const jid = remoteJid || 'desconocido'
   const lista = chat[jid] || (chat[jid] = [])
   if (lista.some((m) => m.id === id)) return
@@ -93,7 +100,8 @@ export function chatAdd({ id, remoteJid, participant = '', fromMe = false, ts, k
     if (!chat[jidViejo].length) delete chat[jidViejo]
     total--
   }
-  chatSave()
+  if (persist) chatSave()
+  else chatSucia = true
 }
 
 /**
@@ -112,15 +120,21 @@ export function chatMessages(jid, limit = 20) {
 }
 
 /** Otras claves del mapa de contactos que corresponden al mismo contacto. */
+let aliasPorNombre = null
+
 export function aliasDe(jid) {
-  const alias = []
-  if (!jid) return alias
+  if (!jid) return []
   const nombre = contactos[jid]
-  if (!nombre) return alias
-  for (const [k, v] of Object.entries(contactos)) {
-    if (k !== jid && v === nombre) alias.push(k)
+  if (!nombre) return []
+  if (!aliasPorNombre) {
+    aliasPorNombre = new Map()
+    for (const [clave, valor] of Object.entries(contactos)) {
+      const lista = aliasPorNombre.get(valor)
+      if (lista) lista.push(clave)
+      else aliasPorNombre.set(valor, [clave])
+    }
   }
-  return alias
+  return (aliasPorNombre.get(nombre) || []).filter((k) => k !== jid)
 }
 
 /** Número total de mensajes de contexto guardados. */
@@ -130,6 +144,7 @@ export function chatCount() {
 
 export function chatSave() {
   writeJsonAtomic(CHAT_FILE, chat)
+  chatSucia = false
 }
 
 // ---------------------------------------------------------------------------
@@ -180,7 +195,7 @@ export function contextoInicial(jid, idDoc) {
  * posterior al documento, sin repetir id ni contarse a sí mismos (la vía
  * repetida historial/catch-up re-despacha). Devuelve cuántos se actualizaron.
  */
-export function contextoDespuesAgregar(jid, msg) {
+export function contextoDespuesAgregar(jid, msg, { persist = true } = {}) {
   let actualizados = 0
   for (const d of docs) {
     if (!d.contexto || !Array.isArray(d.contexto.despues)) continue
@@ -194,20 +209,25 @@ export function contextoDespuesAgregar(jid, msg) {
     despues.push({ ...msg })
     actualizados++
   }
-  if (actualizados) save()
+  if (actualizados) {
+    if (persist) save()
+    else docsSucios = true
+  }
   return actualizados
+}
+
+/** Persiste una sola vez lo acumulado con `{ persist: false }` (lotes de historial). */
+export function flush() {
+  if (docsSucios) save()
+  if (chatSucia) chatSave()
 }
 
 /** ¿Dos jids corresponden al mismo chat? (formas teléfono/@lid del mismo contacto) */
 export function mismoChat(a, b) {
   if (!a || !b) return false
   if (a === b) return true
-  const aliasB = aliasDe(b)
-  if (aliasB.includes(a)) return true
-  for (const x of aliasDe(a)) {
-    if (x === b || aliasB.includes(x)) return true
-  }
-  return false
+  const nombre = contactos[a]
+  return !!nombre && nombre === contactos[b]
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +245,7 @@ let contactos = {} // jid → nombre visible
 export function contactosLoad() {
   const data = readJson(CONTACTOS_FILE, null)
   contactos = data && typeof data === 'object' && !Array.isArray(data) ? data : {}
+  aliasPorNombre = null
   return contactos
 }
 
@@ -237,6 +258,7 @@ export function contactosSet(jid, nombre) {
   if (claves.length > CONTACTOS_MAX) {
     for (const k of claves.slice(0, claves.length - CONTACTOS_MAX)) delete contactos[k]
   }
+  aliasPorNombre = null
   contactosSave()
   return true
 }

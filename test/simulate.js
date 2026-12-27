@@ -504,6 +504,27 @@ console.log('\n[20] Limpieza de archivos descargados (manual = todos; automátic
   ok(store.get('TESTDOC-2').status === 'pending' && store.get('TESTDOC-3').status === 'pending', 'los recientes también vuelven a Pendiente')
 }
 
+console.log('\n[21] Persistencia por lotes para la sincronización de historial')
+{
+  const chatFile = path.join(process.env.WHATSAPP_DOC_RECEIVER_DATA_DIR, 'chatlog.json')
+  const docsFile = path.join(process.env.WHATSAPP_DOC_RECEIVER_DATA_DIR, 'documents.json')
+  const chatsAntes = fs.readFileSync(chatFile, 'utf8')
+  const docsAntes = fs.readFileSync(docsFile, 'utf8')
+
+  store.chatAdd({ id: 'BATCH-CHAT-1', remoteJid: 'batch@s.whatsapp.net', ts: new Date().toISOString(), kind: 'texto', text: 'uno' }, { persist: false })
+  store.chatAdd({ id: 'BATCH-CHAT-2', remoteJid: 'batch@s.whatsapp.net', ts: new Date().toISOString(), kind: 'texto', text: 'dos' }, { persist: false })
+  ok(fs.readFileSync(chatFile, 'utf8') === chatsAntes, 'chatAdd en lote no reescribe chatlog por cada mensaje')
+
+  store.add(registro('BATCH-DOC-1', 'Lote.pdf'), { persist: false })
+  ok(fs.readFileSync(docsFile, 'utf8') === docsAntes, 'add en lote no reescribe documents por cada documento')
+
+  store.flush()
+  const chatsDespues = fs.readFileSync(chatFile, 'utf8')
+  const docsDespues = fs.readFileSync(docsFile, 'utf8')
+  ok(chatsDespues.includes('BATCH-CHAT-1') && chatsDespues.includes('BATCH-CHAT-2'), 'flush persiste los mensajes de chat pendientes')
+  ok(docsDespues.includes('BATCH-DOC-1'), 'flush persiste los documentos pendientes')
+}
+
 server.close()
 fs.rmSync(TMP, { recursive: true, force: true })
 console.log(`\n${fallos === 0 ? 'SIMULACIÓN OK — todas las comprobaciones pasaron' : `SIMULACIÓN CON ${fallos} FALLOS`}`)

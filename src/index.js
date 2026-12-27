@@ -575,7 +575,8 @@ function main() {
       lastMessageAt = new Date().toISOString()
       saveState()
     },
-    onChatMessage: (_msg, info) => {
+    onChatMessage: (_msg, info, opciones = {}) => {
+      const persist = opciones.batch !== true
       const m = {
         id: _msg.key.id,
         remoteJid: info.remoteJid,
@@ -587,12 +588,14 @@ function main() {
         filename: info.filename,
         mime: info.mime,
       }
-      store.chatAdd(m)
+      store.chatAdd(m, { persist })
       // Ventana "después": este mensaje se suma (hasta 4) a los documentos
       // del mismo chat que ya tienen contexto guardado.
-      store.contextoDespuesAgregar(info.remoteJid, m)
+      store.contextoDespuesAgregar(info.remoteJid, m, { persist })
     },
-    onDocument: (msg, info) => {
+    onDocument: (msg, info, opciones = {}) => {
+      const persist = opciones.batch !== true
+      if (store.get(msg.key.id)) return // ya registrado (historial/catch-up repetido)
       const ts = msg.messageTimestamp ? Number(msg.messageTimestamp) * 1000 : Date.now()
       const record = {
         id: msg.key.id,
@@ -608,12 +611,18 @@ function main() {
         path: null,
         message: msg, // necesario para re-descargar la media más tarde
       }
-      store.add(record)
+      store.add(record, { persist })
       // Ventana "antes": snapshot de los 4 mensajes que preceden al archivo
       // (el propio mensaje ya está en el chatlog y lo excluye contextoInicial).
       // Siempre se guarda (aunque vacía) para que los posteriores se sumen.
-      store.update(record.id, { contexto: { antes: store.contextoInicial(record.remoteJid, record.id), despues: [] } })
+      store.update(record.id, {
+        contexto: { antes: store.contextoInicial(record.remoteJid, record.id), despues: [] },
+      }, { persist })
     },
+    // Los lotes de historial no escriben disco por cada mensaje: se acumulan
+    // en memoria y se persisten una vez por tanda, dejando respirar al HTTP.
+    onHistoryProgress: () => { store.flush() },
+    onHistoryEnd: () => { store.flush() },
   })
 }
 
