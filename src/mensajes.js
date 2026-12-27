@@ -68,3 +68,21 @@ export function registroDescargable(doc) {
   if (doc?.status === 'downloaded' && doc?.path) return true
   return !!extraerDocumento(doc?.message)
 }
+
+/** Código HTTP de un fallo de Axios o Boom (Baileys). */
+export function estadoHttpError(error) {
+  return error?.response?.status ?? error?.output?.statusCode ?? error?.statusCode ?? null
+}
+
+/** WhatsApp responde 403/404/410 cuando la URL de la media caducó; se puede pedir reenvío. */
+export function requiereReenvioMedia(error) {
+  return [403, 404, 410].includes(estadoHttpError(error))
+}
+
+/** Mensaje legible para la UI; evita mostrar "Request failed with status code 403". */
+export function mensajeErrorDescarga(error) {
+  if (requiereReenvioMedia(error)) {
+    return 'El archivo expiró en WhatsApp o no se pudo recuperar (media vencida).'
+  }
+  return error?.message || String(error)
+}

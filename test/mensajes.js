@@ -1,6 +1,9 @@
 // Pruebas de validación de mensajes: view-once, ephemeral y stubs sin media.
 import assert from 'node:assert/strict'
-import { extraerDocumento, extraerChat, esContexto, registroDescargable, mediaDescargable } from '../src/mensajes.js'
+import {
+  extraerDocumento, extraerChat, esContexto, registroDescargable, mediaDescargable,
+  estadoHttpError, requiereReenvioMedia, mensajeErrorDescarga,
+} from '../src/mensajes.js'
 
 const clave = (id) => ({ id, remoteJid: '573001112233@s.whatsapp.net', fromMe: false })
 
@@ -65,5 +68,15 @@ assert.equal(registroDescargable({ status: 'pending', message: stubViewOnce }), 
 assert.equal(registroDescargable({ status: 'pending', message: viewOnce }), true, 'registro view-once con media descargable se muestra')
 assert.equal(registroDescargable({ status: 'downloaded', path: 'C:/docs/a.jpg', message: stubViewOnce }), true, 'archivo ya descargado sigue visible aunque el mensaje no tenga URL')
 assert.equal(registroDescargable({ status: 'downloaded', path: null, message: stubViewOnce }), false, 'descargado sin ruta local no se considera disponible')
+
+// Errores de descarga: la URL vieja de WhatsApp puede responder 403/404/410.
+assert.equal(estadoHttpError({ response: { status: 403 } }), 403)
+assert.equal(estadoHttpError({ output: { statusCode: 410 } }), 410)
+assert.equal(estadoHttpError({ statusCode: 404 }), 404)
+assert.equal(requiereReenvioMedia({ response: { status: 403 } }), true, '403 de media vencida pide reenvío')
+assert.equal(requiereReenvioMedia({ response: { status: 410 } }), true, '410 de media vencida pide reenvío')
+assert.equal(requiereReenvioMedia({ response: { status: 500 } }), false, 'un 500 no se trata como media vencida')
+assert.match(mensajeErrorDescarga({ response: { status: 403 } }), /expiró|vencida/i)
+assert.equal(mensajeErrorDescarga({ message: 'otro error' }), 'otro error')
 
 console.log('MENSAJES OK — validación de view-once, contenedores y stubs sin media')

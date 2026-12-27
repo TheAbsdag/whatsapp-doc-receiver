@@ -236,7 +236,7 @@ El entorno de desarrollo no tiene WhatsApp real, CUPS ni systemd, así que la si
 - **paginación** (`limit`/`offset`/`total`, `order=asc`), **contexto de chat** (`/api/chat/:jid/messages`, recorte a 10), **vista previa** (`/api/documents/:id/file`: 200/409/403, contenido correcto) y **recuperación del historial tras un reinicio simulado** (store recargado de disco);
 - **ventana por documento**: 4 mensajes antes + hasta 4 después (tope), mensajes entre archivos que cuentan para ambos, alias teléfono ↔ `@lid`, nombres legibles y reconstrucción desde el chatlog para documentos viejos;
 - **filtros por origen y búsqueda**, con conteos recíprocos, y **persistencia por lotes** para que la sincronización de historial no reescriba disco por cada mensaje;
-- **validación de mensajes**: desempaqueta `viewOnceMessageV2`, `documentWithCaptionMessage` y `ephemeralMessage`; descarta stubs sin `url`/`mediaKey` y verifica que el registro sea visible;
+- **validación de mensajes**: desempaqueta `viewOnceMessageV2`, `documentWithCaptionMessage` y `ephemeralMessage`; descarta stubs sin `url`/`mediaKey` y verifica que el registro sea visible. Si una URL vieja responde 403/404/410, pide al teléfono un reenvío de media con espera acotada y reintenta una vez;
 - errores: `404` id inexistente, `409` imprimir sin descargar; QR PNG base64; persistencia atómica sin `.tmp` residuales.
 
 ```bash
@@ -268,7 +268,7 @@ Las soluciones con comandos de terminal (`systemctl`, `journalctl`, `chmod`, `lp
 | "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. En **Sistema** debe aparecer la versión actual |
 | Al vincular por primera vez la web tarda en responder | WhatsApp envía un lote grande de historial (puede incluir miles de mensajes). Es normal que la sincronización tarde; el receptor procesa el lote por tandas para que la web y el estado sigan respondiendo mientras termina |
 | No llegan mensajes | La app ve mensajes nuevos tras el enlace (+ catch-up al reconectar). Verifica que el ítem sea un documento/imagen (no un sticker/enlace) y que el registro esté en `data/documents.json` |
-| Descarga falla: media expirada | WhatsApp expira la media; la descarga solo funciona mientras la clave del mensaje siga vigente. El error se muestra en la UI |
+| Descarga falla: media expirada | WhatsApp expira las URLs de media (403/404/410). El receptor pide un reenvío al teléfono y reintenta; si la media ya no se puede recuperar, la UI muestra **“El archivo expiró en WhatsApp o no se pudo recuperar (media vencida)”** |
 | "Impresora no encontrada" | `lpstat -p` / `lpadmin -p NOMBRE -E`; prueba `lp -d NOMBRE ~/WhatsAppDocs/archivo.pdf`. Revisa que `cups-client` esté instalado: `dnf list installed cups-client` |
 | `lp` imprime en otra impresora | Configura el nombre en el campo de la web (o `config.json → printer`) y guarda; deja vacío para la por defecto |
 | No arranca el servicio | `systemctl --user status`, revisa `ExecStart` (ruta real de node: `command -v node`) y `WorkingDirectory` |

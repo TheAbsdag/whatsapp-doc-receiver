@@ -17,10 +17,18 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
   downloadMediaMessage,
+  normalizeMessageContent,
+  encryptMediaRetryRequest,
+  decryptMediaRetryData,
+  getUrlFromDirectPath,
+  proto,
 } from '@whiskeysockets/baileys'
 import { dbg } from './diag.js'
 import { contactosSet } from './store.js'
-import { extraerDocumento, extraerChat, esContexto } from './mensajes.js'
+import {
+  extraerDocumento, extraerChat, esContexto,
+  requiereReenvioMedia, mensajeErrorDescarga,
+} from './mensajes.js'
 
 const DATA_DIR = path.resolve(process.env.WHATSAPP_DOC_RECEIVER_DATA_DIR || 'data')
 const BAIL_LOGFILE = path.join(DATA_DIR, 'baileys.log')
@@ -59,19 +67,87 @@ export function getQrString() {
   return estado.qrString
 }
 
+const ESPERA_REENVIO_MS = 8000
+
+/**
+ * Pide al teléfono que re-suba la media vencida y actualiza en memoria
+ * `media.url`/`media.directPath` del mensaje. La espera está acotada para que
+ * la petición HTTP no quede colgada si el teléfono no responde.
+ */
+async function refrescarMediaVencida(message, timeoutMs = ESPERA_REENVIO_MS) {
+  if (!sock) throw new Error('Sin conexión con WhatsApp')
+  if (typeof sock.sendNode !== 'function' || !sock.ev) throw new Error('El socket no permite pedir reenvío')
+  const contenido = normalizeMessageContent(message?.message) || {}
+  const media = contenido.documentMessage || contenido.imageMessage
+  if (!media?.mediaKey) throw new Error('La media no tiene mediaKey')
+  const meId = sock.user?.id || sock.authState?.creds?.me?.id
+  if (!meId) throw new Error('Sin identidad de sesión para pedir reenvío')
+  const mediaKey = Buffer.isBuffer(media.mediaKey) ? media.mediaKey : Buffer.from(media.mediaKey)
+  const nodo = await encryptMediaRetryRequest(message.key, mediaKey, meId)
+
+  let limpiar = () => {}
+  const respuesta = new Promise((resolve, reject) => {
+    const alActualizar = async (updates) => {
+      const actualizacion = (updates || []).find((u) => u?.key?.id === message.key.id)
+      if (!actualizacion) return
+      limpiar()
+      if (actualizacion.error) { reject(actualizacion.error); return }
+      try {
+        const datos = await decryptMediaRetryData(actualizacion.media, mediaKey, message.key.id)
+        if (datos.result !== proto.MediaRetryNotification.ResultType.SUCCESS) {
+          reject(new Error('WhatsApp no pudo reenviar el archivo'))
+          return
+        }
+        media.directPath = datos.directPath
+        media.url = getUrlFromDirectPath(datos.directPath)
+        resolve()
+      } catch (e) { reject(e) }
+    }
+    const alCerrar = ({ connection, lastDisconnect }) => {
+      if (connection !== 'close') return
+      limpiar()
+      reject(lastDisconnect?.error || new Error('Conexión cerrada durante el reenvío'))
+    }
+    const timer = setTimeout(() => {
+      limpiar()
+      reject(new Error('WhatsApp no respondió a la solicitud de reenvío'))
+    }, timeoutMs)
+    limpiar = () => {
+      clearTimeout(timer)
+      sock.ev.off('messages.media-update', alActualizar)
+      sock.ev.off('connection.update', alCerrar)
+    }
+    sock.ev.on('messages.media-update', alActualizar)
+    sock.ev.on('connection.update', alCerrar)
+  })
+
+  await Promise.all([sock.sendNode(nodo), respuesta])
+}
+
 /**
  * Descarga la media de un mensaje (documento o imagen) y devuelve el buffer.
- * `reuploadRequest` permite a Baileys re-subir la media si el servidor la
- * expiró (solo funciona mientras la clave del mensaje siga siendo válida).
+ * Si la URL caducó (403/404/410), pide un reenvío acotado y reintenta una vez.
  */
 export async function downloadMedia(message) {
   if (!sock) throw new Error('Sin conexión con WhatsApp')
-  return downloadMediaMessage(message, 'buffer', {}, {
-    logger,
-    ...(sock.updateMediaMessage
-      ? { reuploadRequest: (msg) => sock.updateMediaMessage(msg) }
-      : {}),
-  })
+  const bajar = () => downloadMediaMessage(message, 'buffer', {}, { logger })
+  try {
+    return await bajar()
+  } catch (error) {
+    if (!requiereReenvioMedia(error)) throw new Error(mensajeErrorDescarga(error))
+    try {
+      await refrescarMediaVencida(message)
+    } catch (e) {
+      dbg('BAILEYS reenvío de media no disponible:', e?.message || String(e))
+      throw new Error(mensajeErrorDescarga(error))
+    }
+    try {
+      return await bajar()
+    } catch (e2) {
+      dbg('BAILEYS descarga tras reenvío falló:', e2?.message || String(e2))
+      throw new Error(mensajeErrorDescarga(e2))
+    }
+  }
 }
 
 /**
