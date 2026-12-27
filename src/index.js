@@ -53,6 +53,7 @@ const DEFAULT_CONFIG = {
 const STATIC_FILES = {
   '/': 'index.html',
   '/app.js': 'app.js',
+  '/queue.js': 'queue.js',
   '/style.css': 'style.css',
 }
 

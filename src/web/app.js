@@ -1,52 +1,73 @@
 'use strict';
 
+import { crearColaImpresion } from './queue.js';
+
 const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-const PAGE = 25; // elementos por página (la vista principal se mantiene esquelética)
-
-let avisoTimer = null;
-let toastTimer = null;
-let ordenAsc = false; // por defecto: más recientes primero
-let pagina = 0;
-let docsTotal = 0;
-let documentosActuales = [];
-
-// Cola de impresión: los clics NUNCA se descartan; se imprimen de a un
-// documento (descarga automática si hace falta) para no "saltarse" ninguno.
-let cola = [];
-let procesandoId = null;
-
-// Detección de novedades para la notificación no intrusiva.
-let primeraCarga = true;
-let ultimoIdNuevo = null;
-let ultimoEstadoClave = null;
-
-let refrescando = false;
-
-// Versión que está corriendo (se usa para detectar que el servicio ya volvió
-// después de una actualización).
-let versionActual = '';
-
-// Preferencia de vista: el filtro "Tipo" se guarda POR NAVEGADOR (localStorage)
-// para que sobreviva a recargar o reabrir la web. Si el navegador bloquea el
-// almacenamiento, la app funciona igual: solo no recuerda la selección.
+const PAGE = 25; // elementos por página
 const CLAVE_FILTRO = 'wdr.filtroTipo';
+const TIPOS = ['todos', 'pdf', 'imagen', 'otros'];
+const ORIGENES = ['recibido', 'ambos', 'enviado'];
+const FILTRO_TIPO_LABEL = { todos: 'Todos', pdf: 'PDF', imagen: 'Imágenes', otros: 'Otros' };
+const TIPO_LABEL = { pdf: 'PDF', imagen: 'Imagen', otros: 'Otros' };
+const ORIGEN_LABEL = { recibido: 'Recibido', enviado: 'Enviado' };
 
-function leerFiltro() {
-  try { return localStorage.getItem(CLAVE_FILTRO) || 'todos'; } catch { return 'todos'; }
+const ICONOS = {
+  pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M8.8 16.7v-4h1.3a1.2 1.2 0 0 1 1.2 1.2v1.2a1.2 1.2 0 0 1-1.2 1.2H8.8m4.9-4h1.1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1.1v-4Zm4.2 4v-4h2.2m-2.2 2h1.7"/></svg>',
+  imagen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.4"/><path d="m20.5 15-4.3-4.3L7 19.5"/></svg>',
+  otros: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M9 12.2h6M9 15.2h6M9 18.2h3.5"/></svg>',
+  recibido: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7 7.5 16.5"/><path d="M7.5 9.5v7h7"/></svg>',
+  enviado: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 16.5 7.5"/><path d="M9 7.5h7.5v7"/></svg>',
+  printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.7-8.95 6 6 0 0 1 11.55 1.5A3.75 3.75 0 0 1 17.3 18.5H7Z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/></svg>',
+  device: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5.5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-13Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
+};
+
+// ---------------------------------------------------------------------------
+// Fechas: día local del dispositivo y ciclo de reloj 12/24 h que expone.
+// ---------------------------------------------------------------------------
+const LOCALE = 'es-CO';
+const relojDispositivo = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).resolvedOptions();
+const cicloDispositivo = relojDispositivo.hourCycle || (relojDispositivo.hour12 ? 'h12' : 'h23');
+const es12Horas = cicloDispositivo === 'h11' || cicloDispositivo === 'h12';
+const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: es12Horas ? 'h12' : 'h23' });
+const longDateFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const shortDateTimeFmt = new Intl.DateTimeFormat(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: es12Horas ? 'h12' : 'h23' });
+const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
+const numeroFmt = new Intl.NumberFormat('es-CO');
+const zona = Intl.DateTimeFormat().resolvedOptions().timeZone || 'zona local';
+const ETIQUETA_RELOJ = es12Horas ? '12 h' : '24 h';
+
+function fechaDe(iso) {
+  const d = new Date(iso || 0);
+  return Number.isNaN(d.getTime()) ? new Date(0) : d;
+}
+const fmtHora = (iso) => shortDateTimeFmt.format(fechaDe(iso));
+const fmtHoraSolo = (date) => timeFmt.format(date);
+const claveDia = (date) => dayKeyFmt.format(date);
+const hoyClave = claveDia(new Date());
+const ayerClave = claveDia(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - 1));
+
+function encabezadoDia(date) {
+  const clave = claveDia(date);
+  const largo = longDateFmt.format(date);
+  if (clave === hoyClave) return { visual: `Hoy · ${largo}`, accesible: `Hoy, ${largo}` };
+  if (clave === ayerClave) return { visual: `Ayer · ${largo}`, accesible: `Ayer, ${largo}` };
+  return { visual: largo.charAt(0).toUpperCase() + largo.slice(1), accesible: largo };
 }
 
-function guardarFiltro(valor) {
-  try { localStorage.setItem(CLAVE_FILTRO, valor); } catch { /* sin almacenamiento: solo esta sesión */ }
+function selloCompleto(date) {
+  return `${longDateFmt.format(date)}, ${fmtHoraSolo(date)}`;
 }
 
-async function api(path, opts = {}) {
-  const res = await fetch(path, opts);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || data.message || `HTTP ${res.status}`);
-  }
-  return data;
+// ---------------------------------------------------------------------------
+// Formato y estado
+// ---------------------------------------------------------------------------
+function esc(valor) {
+  return String(valor ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
 }
 
 function fmtBytes(n) {
@@ -55,84 +76,167 @@ function fmtBytes(n) {
   const unidades = ['KB', 'MB', 'GB'];
   let v = n;
   let i = -1;
-  do {
-    v /= 1024;
-    i++;
-  } while (v >= 1024 && i < unidades.length - 1);
+  do { v /= 1024; i++; } while (v >= 1024 && i < unidades.length - 1);
   return `${v.toFixed(1)} ${unidades[i]}`;
 }
 
-function fmtFecha(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('es-ES', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
+function tipoDe(doc) {
+  const mime = String(doc.mime || '').toLowerCase();
+  const ext = String(doc.filename || '').toLowerCase().split('.').pop();
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
+  if (mime.startsWith('image/')) return 'imagen';
+  return 'otros';
 }
 
-function fmtHora(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('es-ES', {
-    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-  });
+function origenDe(doc) { return doc.direction === 'sent' ? 'enviado' : 'recibido'; }
+function extDe(doc) { return String(doc.filename || '').split('.').pop().toLowerCase(); }
+function urlArchivo(doc) { return `/api/documents/${encodeURIComponent(doc.id)}/file`; }
+function nombreRemitente(doc) {
+  return doc.direction === 'sent' ? 'Enviado por ti' : (doc.from || doc.remoteJid || '—');
 }
 
-function setMensaje(texto, esError = false) {
-  const el = $('#mensaje');
-  el.textContent = texto;
-  el.className = 'mensaje ' + (esError ? 'error' : 'ok');
-  clearTimeout(avisoTimer);
-  avisoTimer = setTimeout(() => {
-    el.textContent = '';
-    el.className = 'mensaje';
-  }, 8000);
+function leerFiltro() {
+  try {
+    const guardado = localStorage.getItem(CLAVE_FILTRO) || 'todos';
+    return TIPOS.includes(guardado) ? guardado : 'todos';
+  } catch { return 'todos'; }
+}
+function guardarFiltro(valor) {
+  try { localStorage.setItem(CLAVE_FILTRO, valor); } catch { /* sin almacenamiento: solo esta sesión */ }
 }
 
-/** Aviso no intrusivo en la esquina (toast). */
-function toast(texto) {
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+let toastTimer = null;
+function mostrarToast(texto, esError = false) {
   const el = $('#toast');
   el.textContent = texto;
+  el.className = 'toast' + (esError ? ' error' : '');
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4800);
+}
+function setMensaje(texto, esError = false) {
+  const el = $('#mensaje');
+  el.textContent = texto || '';
+  if (texto) mostrarToast(texto, esError);
 }
 
-/** Notificación del sistema + toast discreto. NUNCA envía mensajes de WhatsApp. */
 function notificar(titulo, cuerpo) {
-  toast(`${titulo}: ${cuerpo}`);
+  mostrarToast(`${titulo}: ${cuerpo}`);
   if ('Notification' in window && Notification.permission === 'granted') {
-    try {
-      new Notification(titulo, { body: cuerpo });
-    } catch { /* el navegador puede bloquearla; el toast ya avisó */ }
+    try { new Notification(titulo, { body: cuerpo }); } catch { /* el navegador puede bloquearla */ }
   }
 }
 
+// ---------------------------------------------------------------------------
+// Estado de la lista y filtros
+// ---------------------------------------------------------------------------
+const state = {
+  tipo: leerFiltro(),
+  origen: 'ambos',
+  q: '',
+  orden: 'desc',
+  pagina: 0,
+  docsTotal: 0,
+  docs: [],
+};
+let refrescando = false;
+let refrescoPendiente = false;
+let primeraCarga = true;
+let ultimoIdNuevo = null;
+let ultimoEstadoClave = null;
+let silenciarNovedad = false;
+let versionActual = '';
+let busquedaTimer = null;
+let impresoraGuardada = '';
+let contextoDocId = null;
+let contextoDoc = null;
+let contextoDescargando = false;
+let contextoSolicitud = 0;
+let focoContexto = null;
+let previewDocId = null;
+let previewDoc = null;
+let focoPreview = null;
+let mensajeUltimoTrabajo = '';
+const focosModales = new Map();
+
+function paramsDocumentos({ limit = PAGE, offset = state.pagina * PAGE, tipo = state.tipo, origen = state.origen, q = state.q, orden = state.orden } = {}) {
+  const p = new URLSearchParams();
+  p.set('limit', String(limit));
+  p.set('offset', String(offset));
+  p.set('tipo', tipo);
+  p.set('origen', origen);
+  if (orden === 'asc') p.set('order', 'asc');
+  const termino = String(q || '').trim();
+  if (termino) p.set('q', termino);
+  return p;
+}
+
+async function fetchDocumentos(extra = {}) {
+  return api(`/api/documents?${paramsDocumentos(extra)}`);
+}
+
+function hayCapaAbierta() {
+  return ['#contexto-panel', '#preview-panel', '#sistema-panel', '#impresora-panel', '#logs-panel']
+    .some((sel) => { const el = $(sel); return el && !el.hidden; });
+}
+function sincronizarBloqueo() {
+  document.body.classList.toggle('modal-open', hayCapaAbierta());
+}
+
+function actualizarEstadoControles() {
+  for (const btn of $$('#tipoGroup [data-tipo]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tipo === state.tipo));
+  }
+  for (const btn of $$('#origenGroup [data-origen]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.origen === state.origen));
+  }
+  const sucio = state.tipo !== 'todos' || state.origen !== 'ambos' || state.q.trim() !== '';
+  $('#btn-limpiar-filtros').hidden = !sucio;
+  $('#orden').value = state.orden;
+}
+
+function aplicarConteos(counts) {
+  if (!counts) return;
+  const poner = (clave, valor) => {
+    const el = document.querySelector(`[data-count="${clave}"]`);
+    if (el) el.textContent = String(valor ?? 0);
+  };
+  for (const tipo of TIPOS) poner(`tipo-${tipo}`, counts.tipo?.[tipo] ?? 0);
+  for (const origen of ORIGENES) poner(`origen-${origen}`, counts.origen?.[origen] ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Estado de conexión, QR, impresoras y actualización
+// ---------------------------------------------------------------------------
 function renderEstado(st) {
   versionActual = st.version || versionActual;
   const el = $('#estado');
+  let clave;
   if (st.requiresQr) {
     el.textContent = 'Desconectado (requiere QR)';
-    el.className = 'estado bad';
+    el.className = 'status-pill bad';
+    clave = 'qr';
   } else if (st.connected) {
     el.textContent = 'Conectado';
-    el.className = 'estado ok';
+    el.className = 'status-pill ok';
+    clave = 'ok';
   } else {
     el.textContent = 'Reconectando…';
-    el.className = 'estado warn';
+    el.className = 'status-pill warn';
+    clave = 'recon';
   }
-  $('#ultimo-mensaje').textContent = st.lastMessageAt
-    ? `Último mensaje: ${fmtFecha(st.lastMessageAt)}`
-    : '';
-  // Tolerante: #version-app existe en index.html actual; si falta (copia de
-  // archivos incompleta) no debe romper la UI.
   const ver = $('#version-app');
   if (ver) ver.textContent = st.version ? `v${st.version}` : '';
   $('#qr-panel').hidden = !st.requiresQr;
   if (st.requiresQr) cargarQr();
+  return clave;
 }
 
 async function cargarQr() {
@@ -143,11 +247,34 @@ async function cargarQr() {
     $('#qr-msg').textContent = '';
   } catch {
     $('#qr-img').hidden = true;
-    $('#qr-msg').textContent = 'Aún no hay QR disponible; la conexión se está preparando (revisa los logs del servicio si persiste).';
+    $('#qr-msg').textContent = 'Aún no hay QR disponible; la conexión se está preparando (revisa el sistema o los logs si persiste).';
   }
 }
 
-/** Carga el dropdown con las impresoras del sistema (lpstat -a). */
+async function solicitarQr() {
+  try {
+    const st = await api('/api/status');
+    renderEstado(st);
+    if (!st.requiresQr) {
+      mostrarToast(st.connected ? 'WhatsApp ya está conectado.' : 'La conexión se está preparando; inténtalo en unos segundos.');
+      return;
+    }
+    await cargarQr();
+    $('#qr-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    setMensaje('No se pudo consultar la conexión: ' + e.message, true);
+  }
+}
+
+function actualizarEtiquetaImpresora() {
+  const sel = $('#impresora');
+  const opt = sel.options[sel.selectedIndex];
+  const valor = sel.value;
+  $('#impresora-actual').textContent = valor
+    ? (opt ? opt.textContent.replace(' (no disponible)', '') : valor)
+    : 'Predeterminada del sistema';
+}
+
 async function cargarImpresoras(seleccion) {
   const sel = $('#impresora');
   const actual = seleccion !== undefined ? seleccion : sel.value;
@@ -157,311 +284,41 @@ async function cargarImpresoras(seleccion) {
     const r = await api('/api/printers');
     lista = r.printers || [];
     error = r.error || '';
-  } catch (e) {
-    error = e.message;
-  }
+  } catch (e) { error = e.message; }
   sel.textContent = '';
   sel.appendChild(new Option('(Por defecto — impresora del sistema)', ''));
   for (const nombre of lista) sel.appendChild(new Option(nombre, nombre));
   if (actual && ![...sel.options].some((o) => o.value === actual)) {
     sel.appendChild(new Option(`${actual} (no disponible)`, actual));
   }
-  if (actual) sel.value = actual;
-  $('#impresoras-aviso').textContent = error
-    ? `No se pudo detectar impresoras: ${error}`
-    : '';
+  sel.value = actual;
+  $('#impresoras-aviso').textContent = error ? `No se pudo detectar impresoras: ${error}` : '';
+  actualizarEtiquetaImpresora();
 }
 
-function crearFila(doc) {
-  const tr = document.createElement('tr');
-  tr.dataset.id = doc.id;
-  tr.dataset.jid = doc.remoteJid || '';
-  tr.title = 'Toca la fila para ver el contexto del chat';
-
-  // Fecha y hora
-  const tdFecha = document.createElement('td');
-  tdFecha.textContent = fmtFecha(doc.receivedAt);
-  tr.appendChild(tdFecha);
-
-  // Origen (enviado / recibido)
-  const tdOrigen = document.createElement('td');
-  const spanOrigen = document.createElement('span');
-  const enviado = doc.direction === 'sent';
-  spanOrigen.className = 'origen ' + (enviado ? 'enviado' : 'recibido');
-  spanOrigen.textContent = enviado ? 'Enviado' : 'Recibido';
-  tdOrigen.appendChild(spanOrigen);
-  tr.appendChild(tdOrigen);
-
-  // Remitente
-  const tdRemitente = document.createElement('td');
-  tdRemitente.textContent = enviado ? 'Yo' : (doc.from || doc.remoteJid || '—');
-  tr.appendChild(tdRemitente);
-
-  // Nombre y tamaño
-  for (const texto of [doc.filename || '—', fmtBytes(doc.size)]) {
-    const td = document.createElement('td');
-    td.textContent = texto; // textContent: nunca se interpreta HTML
-    tr.appendChild(td);
-  }
-
-  // Estado
-  const tdEstado = document.createElement('td');
-  const spanEstado = document.createElement('span');
-  spanEstado.className = 'estado ' + (doc.status === 'downloaded' ? 'ok' : 'warn');
-  spanEstado.textContent = doc.status === 'downloaded' ? 'Descargado' : 'Pendiente';
-  tdEstado.appendChild(spanEstado);
-  tr.appendChild(tdEstado);
-
-  // Acciones: vista previa · descargar · imprimir (imprimir descarga automáticamente)
-  const tdAcciones = document.createElement('td');
-  tdAcciones.className = 'acciones';
-  for (const [action, titulo] of [['preview', 'Vista previa'], ['download', 'Descargar'], ['print', 'Imprimir']]) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = titulo;
-    btn.dataset.id = doc.id;
-    btn.dataset.action = action;
-    if (procesandoId === doc.id) btn.disabled = true;
-    tdAcciones.appendChild(btn);
-  }
-  tr.appendChild(tdAcciones);
-  return tr;
-}
-
-function renderTabla(documentos) {
-  documentosActuales = Array.isArray(documentos) ? documentos : [];
-  const tbody = $('#filas');
-  tbody.textContent = '';
-
-  if (!documentosActuales.length) {
-    const tr = document.createElement('tr');
-    const td = document.createElement('td');
-    td.colSpan = 7;
-    td.className = 'vacio';
-    td.textContent = 'No hay documentos recibidos todavía.';
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-    return;
-  }
-
-  for (const doc of documentosActuales) tbody.appendChild(crearFila(doc));
-}
-
-function renderPagina() {
-  const totalPaginas = Math.max(1, Math.ceil(docsTotal / PAGE));
-  if (pagina >= totalPaginas) pagina = totalPaginas - 1;
-  $('#pagina-info').textContent = `Página ${pagina + 1} de ${totalPaginas} · ${docsTotal} documento${docsTotal === 1 ? '' : 's'}`;
-  $('#btn-prev').disabled = pagina === 0;
-  $('#btn-next').disabled = pagina >= totalPaginas - 1;
-}
-
-/** Compara el estado anterior y avisa (solo) lo que cambió. */
-function detectarNovedades(st, docNuevo) {
-  const estadoClave = st.requiresQr ? 'qr' : st.connected ? 'ok' : 'recon';
-
-  if (!primeraCarga) {
-    if (ultimoEstadoClave === 'ok' && estadoClave !== 'ok') {
-      notificar('Receptor de documentos', 'La conexión con WhatsApp se perdió; se está reconectando…');
-    } else if (ultimoEstadoClave === 'recon' && estadoClave === 'ok') {
-      notificar('Receptor de documentos', 'Conexión con WhatsApp restablecida.');
-    }
-    if (docNuevo && docNuevo.id !== ultimoIdNuevo) {
-      notificar('Nuevo documento', `De ${docNuevo.from || '—'}: ${docNuevo.filename || '(sin nombre)'}`);
-    }
-  }
-
-  ultimoEstadoClave = estadoClave;
-  if (docNuevo) ultimoIdNuevo = docNuevo.id;
-  primeraCarga = false;
-}
-
-async function refresh() {
-  if (refrescando) return;
-  refrescando = true;
-  try {
-    const tipo = $('#filtro-tipo')?.value || 'todos';
-    const [st, data, nuevos] = await Promise.all([
-      api('/api/status'),
-      api(`/api/documents?limit=${PAGE}&offset=${pagina * PAGE}${ordenAsc ? '&order=asc' : ''}&tipo=${encodeURIComponent(tipo)}`),
-      api(`/api/documents?limit=1&offset=0&tipo=${encodeURIComponent(tipo)}`), // el más reciente del filtro, para avisar
-    ]);
-    renderEstado(st);
-    docsTotal = data.total ?? 0;
-    renderTabla(data.documents || []);
-    renderPagina();
-    detectarNovedades(st, nuevos.documents?.[0]);
-  } catch (e) {
-    setMensaje('Error al actualizar: ' + e.message, true);
-  } finally {
-    refrescando = false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Cola de impresión (un documento a la vez; descarga automática si hace falta)
-// ---------------------------------------------------------------------------
-
-function encolar(doc) {
-  if (!doc || cola.includes(doc.id) || procesandoId === doc.id) return;
-  cola.push(doc.id);
-  pintarColaEstado();
-  procesarCola();
-}
-
-function pintarColaEstado() {
-  const enCurso = procesandoId
-    ? (documentosActuales.find((d) => d.id === procesandoId)?.filename || procesandoId)
-    : null;
-  const texto = enCurso
-    ? `Imprimiendo: ${enCurso}${cola.length ? ` · en cola: ${cola.length}` : ''}`
-    : cola.length ? `En cola: ${cola.length}` : '';
-  setMensaje(texto);
-}
-
-async function procesarCola() {
-  if (procesandoId !== null) return;
-  while (cola.length) {
-    const id = cola.shift();
-    const doc = documentosActuales.find((d) => d.id === id);
-    if (!doc) continue;
-    procesandoId = id;
-    renderTabla(documentosActuales); // deshabilita la fila en curso
-    pintarColaEstado();
-    try {
-      if (doc.status !== 'downloaded') {
-        setMensaje(`Descargando ${doc.filename}…`);
-        await api(`/api/documents/${encodeURIComponent(id)}/download`, { method: 'POST' });
-      }
-      setMensaje(`Imprimiendo ${doc.filename}…`);
-      const r = await api(`/api/documents/${encodeURIComponent(id)}/print`, { method: 'POST' });
-      setMensaje(r.message || 'Solicitud de impresión enviada.');
-    } catch (e) {
-      setMensaje(e.message, true);
-    } finally {
-      procesandoId = null;
-    }
-  }
-  renderTabla(documentosActuales);
-  pintarColaEstado();
-  await refresh();
-}
-
-// ---------------------------------------------------------------------------
-// Contexto del documento (ventana: 4 antes + hasta 4 después, solo lectura)
-// ---------------------------------------------------------------------------
-
-async function abrirContexto(docId) {
-  if (!docId) return;
-  const panel = $('#contexto-panel');
-  const zona = $('#contexto-msgs');
-  try {
-    const r = await api(`/api/documents/${encodeURIComponent(docId)}/contexto`);
-    $('#contexto-titulo').textContent = `Contexto · ${r.filename || 'documento'}`;
-    zona.textContent = '';
-    const antes = r.before || [];
-    const despues = r.after || [];
-    if (!antes.length && !despues.length) {
-      zona.className = 'vacio';
-      zona.textContent = 'Sin mensajes registrados alrededor de este documento todavía (el contexto se guarda desde ahora).';
-    } else {
-      zona.className = '';
-      const burbuja = (m) => {
-        const div = document.createElement('div');
-        div.className = 'chat-msg' + (m.fromMe ? ' mio' : '');
-        const cuerpo = m.kind === 'texto' ? m.text
-          : m.kind === 'documento' ? `📄 ${m.filename || 'documento'}${m.text ? ` — ${m.text}` : ''}`
-          : m.kind === 'imagen' ? `🖼️ ${m.text || 'imagen'}${m.filename ? ` (${m.filename})` : ''}`
-          : m.kind;
-        // m.from viene con el nombre/apodo del remitente (resuelto en el servidor)
-        const remitente = m.fromMe ? 'Yo' : (m.from || m.remoteJid || '');
-        div.textContent = `${fmtHora(m.ts)} · ${remitente}\n${cuerpo}`;
-        return div;
-      };
-      for (const m of antes) zona.appendChild(burbuja(m));
-      const marcador = document.createElement('div');
-      marcador.className = 'chat-msg destacado';
-      marcador.textContent = `${fmtHora(r.receivedAt)} · ${r.direction === 'sent' ? 'Yo' : (r.from || '')}\n📄 ${r.filename || 'documento'} — este documento`;
-      zona.appendChild(marcador);
-      for (const m of despues) zona.appendChild(burbuja(m));
-    }
-    panel.hidden = false;
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } catch (e) {
-    setMensaje('No se pudo cargar el contexto: ' + e.message, true);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Vista previa del documento (PDF/imagen en el navegador)
-// ---------------------------------------------------------------------------
-
-async function abrirPreview(doc) {
-  const panel = $('#preview-panel');
-  const zona = $('#preview-contenido');
-  $('#preview-titulo').textContent = doc.filename || 'Vista previa';
-  $('#preview-imprimir').dataset.id = doc.id;
-  zona.textContent = '';
-  panel.hidden = false;
-
-  if (doc.status !== 'downloaded') {
-    zona.textContent = 'Descargando…';
-    try {
-      await api(`/api/documents/${encodeURIComponent(doc.id)}/download`, { method: 'POST' });
-      await refresh();
-    } catch (e) {
-      zona.textContent = 'No se pudo descargar: ' + e.message;
-      return;
-    }
-  }
-
-  const ext = (doc.filename || '').split('.').pop().toLowerCase();
-  const url = `/api/documents/${encodeURIComponent(doc.id)}/file`;
-  if (ext === 'pdf') {
-    const iframe = document.createElement('iframe');
-    iframe.src = url;
-    iframe.title = 'Vista previa';
-    zona.appendChild(iframe);
-  } else if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) {
-    const img = document.createElement('img');
-    img.src = url;
-    img.alt = 'Vista previa';
-    zona.appendChild(img);
-  } else {
-    const p = document.createElement('p');
-    p.className = 'aviso';
-    p.textContent = `Vista previa no disponible para archivos .${ext} (solo PDF e imágenes).`;
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = 'Abrir en una pestaña nueva';
-    p.appendChild(document.createElement('br'));
-    p.appendChild(a);
-    zona.appendChild(p);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Actualización de la app desde la web (sin git). El servidor baja el .tar.gz
-// oficial de GitHub, copia los archivos y reinicia el servicio.
-// ---------------------------------------------------------------------------
-
-async function consultarUpdate() {
+function pintarEstadoUpdate(r) {
   const el = $('#update-estado');
   const btn = $('#btn-update');
+  const dot = $('#update-dot');
   if (!el || !btn) return;
+  if (r.available && r.latest) {
+    el.textContent = `Actualización disponible (${String(r.latest.commit).slice(0, 7)})`;
+    btn.hidden = false;
+    if (dot) dot.hidden = false;
+  } else if (r.error) {
+    el.textContent = 'No se pudo comprobar la actualización.';
+    btn.hidden = true;
+    if (dot) dot.hidden = true;
+  } else {
+    el.textContent = r.latest ? 'Al día' : '';
+    btn.hidden = true;
+    if (dot) dot.hidden = true;
+  }
+}
+
+async function consultarUpdate() {
   try {
-    const r = await api('/api/update/status');
-    if (r.available && r.latest) {
-      el.textContent = `Actualización disponible (${String(r.latest.commit).slice(0, 7)})`;
-      btn.hidden = false;
-    } else if (r.error) {
-      el.textContent = '';
-      btn.hidden = true;
-    } else {
-      el.textContent = r.latest ? 'Al día' : '';
-      btn.hidden = true;
-    }
+    pintarEstadoUpdate(await api('/api/update/status'));
   } catch { /* el servidor puede no estar listo aún */ }
 }
 
@@ -474,29 +331,29 @@ async function actualizarApp() {
   try {
     const r = await api('/api/update', { method: 'POST' });
     if (!r.restarting) {
-      setMensaje('Actualización aplicada. Reiniciá el servicio manualmente para usarla.');
+      el.textContent = 'Actualización aplicada. Reinicia el servicio manualmente para usarla.';
       btn.disabled = false;
       consultarUpdate();
       return;
     }
-    setMensaje('Actualizando… el servicio se está reiniciando.');
     const antes = versionActual;
     const inicio = Date.now();
     let cayo = false;
     const listo = await new Promise((resolve) => {
-      const t = setInterval(async () => {
-        if (Date.now() - inicio > 90000) { clearInterval(t); resolve(false); return; }
+      const timer = setInterval(async () => {
+        if (Date.now() - inicio > 90000) { clearInterval(timer); resolve(false); return; }
         try {
           const st = await api('/api/status');
-          // Volvió: o cambió la versión, o el servicio estuvo caído un momento.
-          if (cayo || (st.version && st.version !== antes)) { clearInterval(t); resolve(true); }
-        } catch { cayo = true; /* todavía reiniciando */ }
+          if (cayo || (st.version && st.version !== antes)) { clearInterval(timer); resolve(true); }
+        } catch { cayo = true; }
       }, 2000);
     });
     if (listo) { location.reload(); return; }
-    setMensaje('El servicio no volvió a tiempo. Recargá la página en unos segundos.', true);
+    el.textContent = 'El servicio no volvió a tiempo. Recarga la página en unos segundos.';
+    setMensaje('El servicio no volvió a tiempo al actualizar.', true);
     btn.disabled = false;
   } catch (e) {
+    el.textContent = 'No se pudo actualizar: ' + e.message;
     setMensaje('No se pudo actualizar: ' + e.message, true);
     btn.disabled = false;
     consultarUpdate();
@@ -504,156 +361,775 @@ async function actualizarApp() {
 }
 
 // ---------------------------------------------------------------------------
-// Arranque e interacción
+// Cola de impresión (FIFO) y botones de impresión
 // ---------------------------------------------------------------------------
+function estadoImpresionDoc(id) {
+  const e = cola.estado();
+  if (e.actual && e.actual.id === id) return 'printing';
+  if (e.pendientes.some((d) => d.id === id)) return 'queued';
+  return null;
+}
 
-async function principal() {
-  let printerGuardada = '';
+function labelImpresion(id) {
+  const est = estadoImpresionDoc(id);
+  return est === 'printing' ? 'Imprimiendo…' : est === 'queued' ? 'En cola…' : 'Imprimir';
+}
+
+function actualizarBotonesImpresion() {
+  for (const btn of $$('#lista [data-accion="imprimir"]')) {
+    const est = estadoImpresionDoc(btn.dataset.id);
+    btn.disabled = !!est;
+    btn.innerHTML = `${ICONOS.printer}${esc(labelImpresion(btn.dataset.id))}`;
+  }
+  actualizarBotonesVista();
+}
+
+function actualizarBotonesVista() {
+  const pintar = (btn, doc) => {
+    if (!btn || !doc) return;
+    const est = estadoImpresionDoc(doc.id);
+    btn.disabled = !!est || (doc === contextoDoc && contextoDescargando);
+    btn.innerHTML = `${ICONOS.printer}${esc(labelImpresion(doc.id))}`;
+  };
+  if (!$('#contexto-imprimir')) return;
+  pintar($('#contexto-imprimir'), contextoDoc);
+  pintar($('#preview-imprimir'), previewDoc);
+  if ($('#preview-ampliar')) {
+    const descargando = contextoDescargando || !contextoDoc || contextoDoc.status !== 'downloaded';
+    $('#preview-ampliar').disabled = descargando;
+    $('#contexto-descargar').disabled = !!contextoDescargando;
+  }
+}
+
+function pintarCola(e) {
+  const total = e.total || 0;
+  $('#cola-count').textContent = String(total);
+  const tray = $('#cola-tray');
+  tray.hidden = total === 0;
+  if (total > 0) {
+    const pendientes = e.pendientes.length;
+    if (e.actual) {
+      $('#cola-tray-texto').innerHTML = `<strong>${esc(e.actual.filename || 'Documento')}</strong>${pendientes ? ` · ${pendientes} en cola` : ' · imprimiendo'}`;
+    } else {
+      $('#cola-tray-texto').innerHTML = `<strong>${pendientes} documento${pendientes === 1 ? '' : 's'}</strong> en cola`;
+    }
+    $('#cola-vaciar').hidden = pendientes === 0;
+  }
+  actualizarBotonesImpresion();
+}
+
+async function descargarDoc(doc) {
+  const r = await api(`/api/documents/${encodeURIComponent(doc.id)}/download`, { method: 'POST' });
+  actualizarDocLocal(doc.id, { status: 'downloaded' });
+  return r;
+}
+
+const cola = crearColaImpresion({
+  procesar: async (doc) => {
+    if (doc.status !== 'downloaded') await descargarDoc(doc);
+    const r = await api(`/api/documents/${encodeURIComponent(doc.id)}/print`, { method: 'POST' });
+    mensajeUltimoTrabajo = r.message || 'Solicitud de impresión enviada.';
+  },
+  alCambiar: pintarCola,
+});
+
+function finalizarTrabajo(doc, ok, error) {
+  if (ok) setMensaje(mensajeUltimoTrabajo || `Impresión enviada: ${doc.filename}`);
+  else setMensaje(error?.message || `No se pudo imprimir ${doc.filename}`, true);
+}
+
+function encolarDesdeFila(doc) {
+  const agregado = cola.agregar(doc, (ok, error) => {
+    finalizarTrabajo(doc, ok, error);
+    void refresh();
+  });
+  if (!agregado) actualizarBotonesImpresion();
+}
+
+function imprimirDesdeVista(doc) {
+  if (!doc) return;
+  const agregado = cola.agregar(doc, (ok, error) => {
+    const cerrarPreviewAqui = previewDocId === doc.id;
+    const cerrarContextoAqui = contextoDocId === doc.id;
+    if (cerrarPreviewAqui) cerrarPreview({ restaurarFoco: false });
+    if (cerrarContextoAqui) cerrarContexto({ restaurarFoco: false });
+    finalizarTrabajo(doc, ok, error);
+    if (cerrarPreviewAqui || cerrarContextoAqui) void volverALista(doc.id);
+    else void refresh();
+  });
+  if (!agregado) actualizarBotonesVista();
+}
+
+async function volverALista(docId) {
+  await refresh();
+  if (hayCapaAbierta()) return;
+  const boton = $$('#lista [data-accion="preview"]').find((b) => b.dataset.id === docId);
+  if (boton) boton.focus();
+  else $('#busqueda')?.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Render de lista, días y paginación
+// ---------------------------------------------------------------------------
+function actualizarDocLocal(id, patch) {
+  const i = state.docs.findIndex((d) => d.id === id);
+  if (i >= 0) state.docs[i] = { ...state.docs[i], ...patch };
+  if (contextoDoc && contextoDoc.id === id) contextoDoc = { ...contextoDoc, ...patch };
+  if (previewDoc && previewDoc.id === id) previewDoc = { ...previewDoc, ...patch };
+  if (state.docs.length) renderLista(state.docs);
+}
+
+function filaHTML(doc) {
+  const tipo = tipoDe(doc);
+  const origen = origenDe(doc);
+  const fecha = fechaDe(doc.receivedAt);
+  const hora = fmtHoraSolo(fecha);
+  const dia = encabezadoDia(fecha);
+  const listo = doc.status === 'downloaded';
+  const estadoLabel = listo ? 'En este equipo' : 'Solo en WhatsApp';
+  const estadoTitle = listo
+    ? 'El archivo está guardado en este equipo'
+    : 'Se descargará desde WhatsApp al abrir o imprimir';
+  const enCola = estadoImpresionDoc(doc.id);
+  const remitente = nombreRemitente(doc);
+  return `
+    <article class="doc-row" data-id="${esc(doc.id)}" title="Abrir vista previa y contexto">
+      <div class="type-icon ${tipo}" aria-hidden="true">${ICONOS[tipo]}</div>
+      <div class="doc-main">
+        <button class="file-link" type="button" data-accion="preview" data-id="${esc(doc.id)}" title="Abrir vista previa y contexto">${esc(doc.filename || '—')}</button>
+        <div class="file-meta">
+          <span>${TIPO_LABEL[tipo]}</span><span class="dot" aria-hidden="true"></span>
+          <span class="file-size">${esc(fmtBytes(doc.size))}</span>
+        </div>
+      </div>
+      <div class="origin-block">
+        <span class="origin-pill ${origen}">${ICONOS[origen]}${ORIGEN_LABEL[origen]}</span>
+        <span class="origin-name" title="${esc(remitente)}">${origen === 'recibido' ? 'De ' : ''}${esc(remitente)}</span>
+      </div>
+      <div class="time-block">
+        <time datetime="${esc(doc.receivedAt || '')}" title="${esc(selloCompleto(fecha))}" aria-label="${esc(dia.accesible + ', ' + hora)}">${esc(hora)}</time>
+        <small>${ETIQUETA_RELOJ}</small>
+      </div>
+      <span class="file-state${listo ? ' ready' : ''}" title="${esc(estadoTitle)}">${listo ? ICONOS.device : ICONOS.cloud}${estadoLabel}</span>
+      <div class="row-actions">
+        <button class="btn btn-primary" type="button" data-accion="imprimir" data-id="${esc(doc.id)}"${enCola ? ' disabled' : ''}>${ICONOS.printer}${esc(labelImpresion(doc.id))}</button>
+        <button class="btn" type="button" data-accion="preview" data-id="${esc(doc.id)}">Vista previa</button>
+      </div>
+    </article>`;
+}
+
+function renderLista(documentos) {
+  const root = $('#lista');
+  const vacio = $('#vacio');
+  if (!documentos.length) {
+    root.textContent = '';
+    vacio.hidden = false;
+    const sucio = state.tipo !== 'todos' || state.origen !== 'ambos' || state.q.trim() !== '';
+    const texto = state.q.trim()
+      ? `No encontramos archivos ni remitentes que coincidan con “${state.q.trim()}”.`
+      : sucio
+        ? 'Prueba con otro tipo de archivo o cambia el origen entre Recibidos, Ambos y Enviados.'
+        : 'Aún no hay documentos registrados. Cuando llegue un archivo por WhatsApp aparecerá aquí.';
+    $('#vacio-texto').textContent = texto;
+    $('#vacio-limpiar').hidden = !sucio;
+    return;
+  }
+  vacio.hidden = true;
+  const grupos = new Map();
+  for (const doc of documentos) {
+    const fecha = fechaDe(doc.receivedAt);
+    const key = claveDia(fecha);
+    if (!grupos.has(key)) grupos.set(key, { fecha, docs: [] });
+    grupos.get(key).docs.push(doc);
+  }
+  root.innerHTML = [...grupos.values()].map(({ fecha, docs }) => {
+    const encabezado = encabezadoDia(fecha);
+    return `
+      <section class="day-group">
+        <div class="day-heading">
+          <h3>${esc(encabezado.visual)}</h3>
+          <span>${docs.length} documento${docs.length === 1 ? '' : 's'}</span>
+        </div>
+        <div class="day-card">${docs.map(filaHTML).join('')}</div>
+      </section>`;
+  }).join('');
+}
+
+function renderResumen(data) {
+  const total = data.total ?? 0;
+  const mostrados = data.documents?.length ?? 0;
+  const offset = data.offset ?? state.pagina * PAGE;
+  const partes = [];
+  if (!total) {
+    partes.push('<strong>0 documentos</strong>');
+  } else {
+    partes.push(`Mostrando ${offset + 1}–${offset + mostrados} de <strong>${numeroFmt.format(total)}</strong> documento${total === 1 ? '' : 's'}`);
+  }
+  if (state.tipo !== 'todos') partes.push(FILTRO_TIPO_LABEL[state.tipo]);
+  if (state.origen !== 'ambos') partes.push(state.origen === 'recibido' ? 'Recibidos' : 'Enviados');
+  if (state.q.trim()) partes.push(`“${esc(state.q.trim())}”`);
+  $('#resumen').innerHTML = partes.join(' · ');
+}
+
+function renderPagina() {
+  const paginador = $('.paginador');
+  paginador.hidden = state.docsTotal === 0;
+  const totalPaginas = Math.max(1, Math.ceil(state.docsTotal / PAGE));
+  if (state.pagina >= totalPaginas) state.pagina = totalPaginas - 1;
+  $('#pagina-info').textContent = `Página ${state.pagina + 1} de ${totalPaginas} · ${numeroFmt.format(state.docsTotal)} documento${state.docsTotal === 1 ? '' : 's'}`;
+  $('#btn-prev').disabled = state.pagina === 0;
+  $('#btn-next').disabled = state.pagina >= totalPaginas - 1;
+}
+
+function detectarNovedades(st, docNuevo) {
+  const estadoClave = st.requiresQr ? 'qr' : st.connected ? 'ok' : 'recon';
+  if (!primeraCarga) {
+    if (ultimoEstadoClave === 'ok' && estadoClave !== 'ok') {
+      notificar('Receptor de documentos', 'La conexión con WhatsApp se perdió; se está reconectando…');
+    } else if (ultimoEstadoClave === 'recon' && estadoClave === 'ok') {
+      notificar('Receptor de documentos', 'Conexión con WhatsApp restablecida.');
+    }
+    if (docNuevo && docNuevo.id !== ultimoIdNuevo && !silenciarNovedad) {
+      notificar('Nuevo documento', `De ${docNuevo.from || '—'}: ${docNuevo.filename || '(sin nombre)'}`);
+    }
+  }
+  ultimoEstadoClave = estadoClave;
+  if (docNuevo) ultimoIdNuevo = docNuevo.id;
+  silenciarNovedad = false;
+  primeraCarga = false;
+}
+
+async function refresh({ auto = false } = {}) {
+  if (refrescando) {
+    // Un cambio de filtro/búsqueda mientras hay una consulta en curso no se
+    // pierde: al terminar la actual, se repite con el estado más reciente.
+    if (!auto) refrescoPendiente = true;
+    return;
+  }
+  if (auto && (hayCapaAbierta() || $('#lista').contains(document.activeElement) || $('#busqueda') === document.activeElement)) return;
+  refrescando = true;
   try {
-    const r = await api('/api/printer');
-    printerGuardada = r.printer || '';
-  } catch { /* el servidor puede no estar listo aún */ }
-  await cargarImpresoras(printerGuardada);
+    const [st, data, nuevos] = await Promise.all([
+      api('/api/status'),
+      fetchDocumentos(),
+      fetchDocumentos({ limit: 1, offset: 0 }),
+    ]);
+    state.docsTotal = data.total ?? 0;
+    state.docs = data.documents || [];
+    renderEstado(st);
+    aplicarConteos(data.counts);
+    actualizarEstadoControles();
+    renderResumen(data);
+    renderLista(state.docs);
+    renderPagina();
+    detectarNovedades(st, nuevos.documents?.[0]);
+  } catch (e) {
+    setMensaje('Error al actualizar: ' + e.message, true);
+  } finally {
+    refrescando = false;
+    if (refrescoPendiente) {
+      refrescoPendiente = false;
+      void refresh();
+    }
+  }
+}
 
-  if ('Notification' in window && Notification.permission === 'default') {
-    const btn = $('#btn-notif');
-    btn.hidden = false;
-    btn.addEventListener('click', async () => {
-      try {
-        const p = await Notification.requestPermission();
-        btn.hidden = p !== 'default';
-        if (p === 'granted') setMensaje('Notificaciones activadas. Avisaremos sin molestar.');
-      } catch { btn.hidden = false; }
-    });
+function limpiarFiltros() {
+  state.tipo = 'todos';
+  state.origen = 'ambos';
+  state.q = '';
+  state.orden = 'desc';
+  state.pagina = 0;
+  $('#busqueda').value = '';
+  guardarFiltro('todos');
+  actualizarEstadoControles();
+  silenciarNovedad = true;
+  refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Panel lateral de vista previa + contexto
+// ---------------------------------------------------------------------------
+function construirPreviewArchivo(doc) {
+  const tipo = tipoDe(doc);
+  const url = urlArchivo(doc);
+  if (tipo === 'pdf') {
+    const iframe = document.createElement('iframe');
+    iframe.src = url;
+    iframe.title = `Vista previa de ${doc.filename || 'documento'}`;
+    return iframe;
+  }
+  if (tipo === 'imagen') {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = `Vista previa de ${doc.filename || 'documento'}`;
+    return img;
+  }
+  const caja = document.createElement('div');
+  caja.className = 'preview-message';
+  const texto = document.createElement('p');
+  texto.textContent = `Vista previa no disponible para archivos .${extDe(doc) || 'desconocidos'} (solo PDF e imágenes).`;
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.target = '_blank';
+  enlace.rel = 'noopener';
+  enlace.className = 'btn';
+  enlace.textContent = 'Abrir en una pestaña nueva';
+  caja.append(texto, enlace);
+  return caja;
+}
+
+function mostrarPreviewDrawer(doc) {
+  const cont = $('#contexto-preview');
+  cont.textContent = '';
+  if (!doc) return;
+  if (contextoDescargando || doc.status !== 'downloaded') {
+    const p = document.createElement('p');
+    p.className = 'aviso';
+    p.textContent = contextoDescargando
+      ? 'Descargando vista previa…'
+      : 'La vista previa aún no está descargada. Usa “Descargar” para intentarlo de nuevo.';
+    cont.appendChild(p);
+    return;
+  }
+  cont.appendChild(construirPreviewArchivo(doc));
+}
+
+function actualizarBotonesDrawer() {
+  actualizarBotonesVista();
+}
+
+function agregarBurbuja(contenedor, m, esMarcador = false) {
+  const div = document.createElement('div');
+  div.className = 'bubble' + (m.fromMe ? ' mine' : '') + (esMarcador ? ' destacado' : '');
+  const time = document.createElement('time');
+  const remitente = m.fromMe ? 'Tú' : (m.from || m.remoteJid || '');
+  time.textContent = `${fmtHora(m.ts)}${remitente ? ` · ${remitente}` : ''}`;
+  const p = document.createElement('p');
+  let cuerpo;
+  if (esMarcador) cuerpo = `📄 ${m.filename || 'documento'} — este documento`;
+  else if (m.kind === 'texto') cuerpo = m.text || '';
+  else if (m.kind === 'documento') cuerpo = `📄 ${m.filename || 'documento'}${m.text ? ` — ${m.text}` : ''}`;
+  else if (m.kind === 'imagen') cuerpo = `🖼️ ${m.text || 'imagen'}${m.filename ? ` (${m.filename})` : ''}`;
+  else cuerpo = m.kind || '';
+  p.textContent = cuerpo;
+  div.append(time, p);
+  contenedor.appendChild(div);
+}
+
+function renderContexto(r) {
+  const cont = $('#contexto-msgs');
+  cont.textContent = '';
+  cont.className = 'context-list';
+  const antes = r.before || [];
+  const despues = r.after || [];
+  if (!antes.length && !despues.length) {
+    const p = document.createElement('p');
+    p.className = 'context-empty';
+    p.textContent = 'Sin mensajes registrados alrededor de este documento todavía (el contexto se guarda desde ahora).';
+    cont.appendChild(p);
+    return;
+  }
+  for (const m of antes) agregarBurbuja(cont, m);
+  agregarBurbuja(cont, {
+    fromMe: r.direction === 'sent',
+    from: r.from || '',
+    ts: r.receivedAt,
+    filename: r.filename,
+  }, true);
+  for (const m of despues) agregarBurbuja(cont, m);
+}
+
+function iniciarPanelContexto(doc) {
+  const yaAbierto = !$('#contexto-panel').hidden;
+  if (!yaAbierto) focoContexto = document.activeElement;
+  contextoDocId = doc.id;
+  contextoDoc = { ...doc };
+  $('#contexto-titulo').textContent = doc.filename || 'Documento';
+  const tipo = tipoDe(doc);
+  $('#contexto-tipo').className = `type-icon ${tipo}`;
+  $('#contexto-tipo').innerHTML = ICONOS[tipo];
+  $('#contexto-imprimir').dataset.id = doc.id;
+  $('#preview-ampliar').dataset.id = doc.id;
+  $('#contexto-descargar').dataset.id = doc.id;
+  $('#contexto-aviso').hidden = true;
+  $('#contexto-aviso').textContent = '';
+  $('#contexto-msgs').textContent = '';
+  $('#contexto-msgs').className = 'context-list';
+  $('#contexto-panel').hidden = false;
+  $('#contexto-scrim').hidden = false;
+  sincronizarBloqueo();
+  actualizarBotonesDrawer();
+  mostrarPreviewDrawer(doc);
+  if (!yaAbierto) $('#contexto-panel').focus({ preventScroll: true });
+}
+
+async function abrirContexto(docId) {
+  const base = state.docs.find((d) => d.id === docId) || (contextoDoc?.id === docId ? contextoDoc : null);
+  if (!base) return;
+  iniciarPanelContexto(base);
+  const token = ++contextoSolicitud;
+
+  try {
+    const r = await api(`/api/documents/${encodeURIComponent(docId)}/contexto`);
+    if (token !== contextoSolicitud) return;
+    renderContexto(r);
+  } catch (e) {
+    if (token !== contextoSolicitud) return;
+    const cont = $('#contexto-msgs');
+    cont.textContent = '';
+    const p = document.createElement('p');
+    p.className = 'context-empty';
+    p.textContent = 'No se pudo cargar el contexto: ' + e.message;
+    cont.appendChild(p);
   }
 
-  $('#btn-qr').addEventListener('click', cargarQr);
+  const actual = contextoDoc || base;
+  if (actual.status === 'downloaded') {
+    mostrarPreviewDrawer(actual);
+    actualizarBotonesDrawer();
+    return;
+  }
 
-  // Registro de diagnóstico: permite ver qué está fallando sin abrir archivos.
-  $('#btn-logs').addEventListener('click', async () => {
-    try {
-      const r = await api('/api/debug-log');
-      $('#logs-titulo').textContent = `Registro: ${r.file}`;
-      $('#logs-contenido').textContent = (r.lines || []).join('\n') || '(sin líneas)';
-      $('#logs-panel').hidden = false;
-    } catch (e) {
-      setMensaje('No se pudo leer el log: ' + e.message, true);
+  contextoDescargando = true;
+  $('#contexto-aviso').hidden = false;
+  $('#contexto-aviso').textContent = 'Descargando vista previa…';
+  mostrarPreviewDrawer(actual);
+  actualizarBotonesDrawer();
+  try {
+    await descargarDoc(actual);
+    if (token !== contextoSolicitud) return;
+    const docActualizado = contextoDoc || actual;
+    mostrarPreviewDrawer(docActualizado);
+  } catch (e) {
+    if (token !== contextoSolicitud) return;
+    $('#contexto-aviso').hidden = false;
+    $('#contexto-aviso').textContent = 'No se pudo descargar: ' + e.message;
+    mostrarPreviewDrawer(actual);
+  } finally {
+    if (token === contextoSolicitud) {
+      contextoDescargando = false;
+      if ($('#contexto-aviso').textContent === 'Descargando vista previa…') $('#contexto-aviso').hidden = true;
+      actualizarBotonesDrawer();
+      // El aviso de descarga también bloquea el render dentro del try; ya
+      // terminó la descarga, así que pintamos la vista definitiva ahora.
+      mostrarPreviewDrawer(contextoDoc || actual);
     }
-  });
-  $('#logs-cerrar').addEventListener('click', () => { $('#logs-panel').hidden = true; });
+  }
+}
 
-  // Limpieza manual: borra TODOS los archivos descargados (con confirmación).
-  $('#btn-limpiar').addEventListener('click', async () => {
-    const okConf = window.confirm(
-      '¿Eliminar TODOS los archivos descargados de la máquina?\n\n' +
-      'La lista los conserva como "Pendiente" (solo se borran los archivos locales, de cualquier antigüedad).'
-    );
-    if (!okConf) return;
-    try {
-      const r = await api('/api/limpiar', { method: 'POST' });
-      setMensaje(`Limpieza: ${r.borrados} archivo(s) eliminado(s).`);
-      await refresh();
-    } catch (e) {
-      setMensaje('No se pudo limpiar: ' + e.message, true);
-    }
-  });
+function cerrarContexto({ restaurarFoco = true } = {}) {
+  if ($('#contexto-panel').hidden) return;
+  contextoDocId = null;
+  contextoDoc = null;
+  contextoDescargando = false;
+  contextoSolicitud++;
+  $('#contexto-panel').hidden = true;
+  $('#contexto-scrim').hidden = true;
+  $('#contexto-preview').textContent = '';
+  sincronizarBloqueo();
+  if (restaurarFoco && focoContexto?.isConnected && focoContexto.offsetParent !== null) focoContexto.focus();
+}
 
-  $('#btn-actualizar').addEventListener('click', () => {
+// ---------------------------------------------------------------------------
+// Visor ampliado dentro de la misma ventana (sin API Fullscreen)
+// ---------------------------------------------------------------------------
+function abrirPreviewAmpliado(doc) {
+  if (!doc) return;
+  if (doc.status !== 'downloaded') {
+    setMensaje('Primero descarga el documento para verlo en grande.', true);
+    return;
+  }
+  focoPreview = document.activeElement;
+  previewDocId = doc.id;
+  previewDoc = { ...doc };
+  $('#preview-titulo').textContent = doc.filename || 'Vista previa';
+  const cont = $('#preview-contenido');
+  cont.textContent = '';
+  cont.appendChild(construirPreviewArchivo(doc));
+  $('#preview-panel').hidden = false;
+  sincronizarBloqueo();
+  actualizarBotonesVista();
+  $('#preview-cerrar').focus({ preventScroll: true });
+}
+
+function cerrarPreview({ restaurarFoco = true } = {}) {
+  if ($('#preview-panel').hidden) return;
+  previewDocId = null;
+  previewDoc = null;
+  $('#preview-panel').hidden = true;
+  $('#preview-contenido').textContent = '';
+  sincronizarBloqueo();
+  if (restaurarFoco && focoPreview?.isConnected && focoPreview.offsetParent !== null) focoPreview.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Modales de sistema, impresora y logs
+// ---------------------------------------------------------------------------
+function abrirModal(sel, retorno = null) {
+  const el = $(sel);
+  if (!el || !el.hidden) return;
+  if (!focosModales.has(sel)) focosModales.set(sel, retorno || document.activeElement);
+  el.hidden = false;
+  sincronizarBloqueo();
+  const primero = el.querySelector('button:not([hidden]):not(:disabled), select, input');
+  if (primero) primero.focus({ preventScroll: true });
+}
+
+function cerrarModal(sel, { restaurar = true } = {}) {
+  const el = $(sel);
+  if (!el || el.hidden) return;
+  const foco = focosModales.get(sel);
+  el.hidden = true;
+  focosModales.delete(sel);
+  sincronizarBloqueo();
+  if (restaurar && foco?.isConnected && foco.offsetParent !== null) foco.focus();
+}
+
+async function abrirLogs() {
+  cerrarModal('#sistema-panel', { restaurar: false });
+  abrirModal('#logs-panel', $('#btn-sistema'));
+  $('#logs-titulo').textContent = 'Registro de diagnóstico';
+  $('#logs-contenido').textContent = 'Cargando registro…';
+  try {
+    const r = await api('/api/debug-log');
+    $('#logs-titulo').textContent = `Registro: ${r.file}`;
+    $('#logs-contenido').textContent = (r.lines || []).join('\n') || '(sin líneas)';
+  } catch (e) {
+    $('#logs-contenido').textContent = 'No se pudo leer el log: ' + e.message;
+  }
+}
+
+function limpiarArchivos() {
+  const ok = window.confirm(
+    '¿Eliminar TODOS los archivos descargados de la máquina?\n\n' +
+    'La lista conserva el historial y los documentos vuelven a “Solo en WhatsApp” (solo se borran los archivos locales, de cualquier antigüedad).'
+  );
+  if (!ok) return;
+  api('/api/limpiar', { method: 'POST' }).then(async (r) => {
+    cerrarModal('#sistema-panel', { restaurar: false });
+    setMensaje(`Limpieza: ${r.borrados} archivo(s) eliminado(s).`);
+    await refresh();
+  }).catch((e) => setMensaje('No se pudo limpiar: ' + e.message, true));
+}
+
+// ---------------------------------------------------------------------------
+// Arranque e interacción
+// ---------------------------------------------------------------------------
+function instalarEventos() {
+  $('#tipoGroup').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-tipo]');
+    if (!btn) return;
+    state.tipo = btn.dataset.tipo;
+    state.pagina = 0;
+    guardarFiltro(state.tipo);
+    silenciarNovedad = true;
+    actualizarEstadoControles();
     refresh();
-    cargarImpresoras();
   });
 
-  $('#btn-orden').addEventListener('click', () => {
-    ordenAsc = !ordenAsc;
-    pagina = 0;
-    $('#btn-orden').textContent = ordenAsc ? 'Nuevos primero' : 'Antiguos primero';
+  $('#origenGroup').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-origen]');
+    if (!btn) return;
+    state.origen = btn.dataset.origen;
+    state.pagina = 0;
+    silenciarNovedad = true;
+    actualizarEstadoControles();
     refresh();
   });
 
-  $('#filtro-tipo').addEventListener('change', () => {
-    pagina = 0;
-    guardarFiltro($('#filtro-tipo').value);
+  $('#busqueda').addEventListener('input', (ev) => {
+    clearTimeout(busquedaTimer);
+    busquedaTimer = setTimeout(() => {
+      state.q = ev.target.value;
+      state.pagina = 0;
+      silenciarNovedad = true;
+      actualizarEstadoControles();
+      refresh();
+    }, 250);
+  });
+
+  $('#orden').addEventListener('change', (ev) => {
+    state.orden = ev.target.value === 'asc' ? 'asc' : 'desc';
+    state.pagina = 0;
+    silenciarNovedad = true;
     refresh();
   });
+
+  $('#btn-limpiar-filtros').addEventListener('click', limpiarFiltros);
+  $('#vacio-limpiar').addEventListener('click', limpiarFiltros);
 
   $('#btn-prev').addEventListener('click', () => {
-    if (pagina > 0) { pagina--; refresh(); }
+    if (state.pagina > 0) {
+      state.pagina--;
+      silenciarNovedad = true;
+      refresh();
+      $('#lista').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
   $('#btn-next').addEventListener('click', () => {
-    pagina++;
-    refresh();
+    const totalPaginas = Math.max(1, Math.ceil(state.docsTotal / PAGE));
+    if (state.pagina < totalPaginas - 1) {
+      state.pagina++;
+      silenciarNovedad = true;
+      refresh();
+      $('#lista').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
 
-  $('#btn-impresora').addEventListener('click', async () => {
+  $('#lista').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-accion]');
+    if (btn) {
+      const doc = state.docs.find((d) => d.id === btn.dataset.id);
+      if (!doc) return;
+      if (btn.dataset.accion === 'imprimir') encolarDesdeFila(doc);
+      else if (btn.dataset.accion === 'preview') void abrirContexto(doc.id);
+      return;
+    }
+    const row = ev.target.closest('.doc-row');
+    if (row) void abrirContexto(row.dataset.id);
+  });
+
+  // Panel lateral
+  $('#contexto-cerrar').addEventListener('click', () => cerrarContexto());
+  $('#contexto-scrim').addEventListener('click', () => cerrarContexto());
+  $('#preview-ampliar').addEventListener('click', () => {
+    const doc = contextoDoc;
+    if (doc && doc.status === 'downloaded' && !contextoDescargando) abrirPreviewAmpliado(doc);
+  });
+  $('#contexto-imprimir').addEventListener('click', () => {
+    if (contextoDoc) imprimirDesdeVista(contextoDoc);
+  });
+  $('#contexto-descargar').addEventListener('click', async () => {
+    const doc = contextoDoc;
+    if (!doc) return;
+    $('#contexto-descargar').disabled = true;
+    try {
+      const r = await descargarDoc(doc);
+      setMensaje(`Descargado: ${r.fileName}`);
+      mostrarPreviewDrawer(contextoDoc);
+      actualizarBotonesDrawer();
+    } catch (e) {
+      $('#contexto-aviso').hidden = false;
+      $('#contexto-aviso').textContent = 'No se pudo descargar: ' + e.message;
+      actualizarBotonesDrawer();
+    }
+  });
+
+  // Visor ampliado
+  $('#preview-cerrar').addEventListener('click', () => cerrarPreview());
+  $('#preview-panel').addEventListener('click', (ev) => { if (ev.target === $('#preview-panel')) cerrarPreview(); });
+  $('#preview-imprimir').addEventListener('click', () => {
+    const doc = previewDoc;
+    if (doc) imprimirDesdeVista(doc);
+  });
+
+  // Cola
+  $('#btn-cola').addEventListener('click', () => {
+    const e = cola.estado();
+    if (!e.total) { mostrarToast('La cola de impresión está vacía.'); return; }
+    const pend = e.pendientes.length;
+    mostrarToast(e.actual
+      ? `Imprimiendo ${e.actual.filename}${pend ? ` · ${pend} en cola` : ''}.`
+      : `Hay ${pend} documento${pend === 1 ? '' : 's'} en la cola.`);
+  });
+  $('#cola-vaciar').addEventListener('click', () => {
+    const n = cola.vaciarPendientes();
+    if (n) setMensaje(`Se quitaron ${n} documento${n === 1 ? '' : 's'} pendiente${n === 1 ? '' : 's'} de la cola. El trabajo en curso continúa.`);
+  });
+
+  // Sistema
+  $('#btn-sistema').addEventListener('click', () => {
+    consultarUpdate();
+    abrirModal('#sistema-panel');
+  });
+  $('#sistema-panel').addEventListener('click', (ev) => {
+    if (ev.target.classList.contains('scrim')) cerrarModal('#sistema-panel');
+  });
+  $('#sistema-panel').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-cerrar-sistema]');
+    if (btn) cerrarModal('#sistema-panel');
+  });
+  $('#sistema-cerrar').addEventListener('click', () => cerrarModal('#sistema-panel'));
+  $('#btn-qr').addEventListener('click', () => {
+    cerrarModal('#sistema-panel', { restaurar: false });
+    void solicitarQr();
+  });
+  $('#btn-notif').addEventListener('click', async () => {
+    try {
+      const p = await Notification.requestPermission();
+      $('#fila-notificaciones').hidden = p !== 'default';
+      if (p === 'granted') setMensaje('Notificaciones activadas. Avisaremos sin molestar.');
+      else if (p === 'denied') mostrarToast('No se concedió permiso para las notificaciones.');
+    } catch { /* el navegador puede bloquear la petición */ }
+  });
+  $('#btn-update').addEventListener('click', actualizarApp);
+  $('#btn-logs').addEventListener('click', () => void abrirLogs());
+  $('#logs-cerrar').addEventListener('click', () => cerrarModal('#logs-panel'));
+  $('#logs-panel').addEventListener('click', (ev) => { if (ev.target.classList.contains('scrim')) cerrarModal('#logs-panel'); });
+  $('#btn-limpiar').addEventListener('click', limpiarArchivos);
+
+  // Impresora
+  $('#btn-abrir-impresora').addEventListener('click', async () => {
+    await cargarImpresoras(impresoraGuardada);
+    abrirModal('#impresora-panel', $('#btn-abrir-impresora'));
+    $('#impresora').focus({ preventScroll: true });
+  });
+  $('#impresora-cerrar').addEventListener('click', () => cerrarModal('#impresora-panel'));
+  $('#impresora-panel').addEventListener('click', (ev) => { if (ev.target.classList.contains('scrim')) cerrarModal('#impresora-panel'); });
+  $('#btn-guardar-impresora').addEventListener('click', async () => {
+    const valor = $('#impresora').value.trim();
     try {
       await api('/api/printer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ printer: $('#impresora').value.trim() }),
+        body: JSON.stringify({ printer: valor }),
       });
+      impresoraGuardada = valor;
+      actualizarEtiquetaImpresora();
+      cerrarModal('#impresora-panel');
       setMensaje('Impresora configurada.');
     } catch (e) {
-      setMensaje('No se pudo guardar: ' + e.message, true);
+      $('#impresoras-aviso').textContent = 'No se pudo guardar: ' + e.message;
     }
   });
 
-  $('#contexto-cerrar').addEventListener('click', () => { $('#contexto-panel').hidden = true; });
-  $('#preview-cerrar').addEventListener('click', () => { $('#preview-panel').hidden = true; });
-  $('#preview-imprimir').addEventListener('click', () => {
-    const id = $('#preview-imprimir').dataset.id;
-    const doc = documentosActuales.find((d) => d.id === id);
-    $('#preview-panel').hidden = true;
-    encolar(doc);
+  // Teclado: Escape cierra la capa superior.
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (!$('#logs-panel').hidden) { cerrarModal('#logs-panel'); return; }
+    if (!$('#impresora-panel').hidden) { cerrarModal('#impresora-panel'); return; }
+    if (!$('#sistema-panel').hidden) { cerrarModal('#sistema-panel'); return; }
+    if (!$('#preview-panel').hidden) { cerrarPreview(); return; }
+    if (!$('#contexto-panel').hidden) cerrarContexto();
   });
 
-  $('#filas').addEventListener('click', async (ev) => {
-    const tr = ev.target.closest('tr[data-id]');
-    const btn = ev.target.closest('button[data-action]');
-    if (btn && !btn.disabled) {
-      const doc = documentosActuales.find((d) => d.id === btn.dataset.id);
-      if (!doc) return;
-      if (btn.dataset.action === 'print') {
-        encolar(doc);
-      } else if (btn.dataset.action === 'download') {
-        btn.disabled = true;
-        try {
-          const r = await api(`/api/documents/${encodeURIComponent(doc.id)}/download`, { method: 'POST' });
-          setMensaje(`Descargado: ${r.fileName}`);
-          await refresh();
-        } catch (e) {
-          setMensaje(e.message, true);
-          btn.disabled = false;
-        }
-      } else if (btn.dataset.action === 'preview') {
-        await abrirPreview(doc);
-      }
-      return;
-    }
-    if (tr && !btn) abrirContexto(tr.dataset.id);
-  });
+  // Refresco al volver a la pestaña.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+}
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refresh(); // al volver a la pestaña, actualiza sin esperar el poll
-  });
+async function principal() {
+  $('#formato-reloj').textContent = `Hora local (${zona}) · formato del dispositivo: ${ETIQUETA_RELOJ}`;
+  $('#resumen').textContent = 'Cargando documentos…';
+  $('.paginador').hidden = true;
+  actualizarEstadoControles();
+  pintarCola(cola.estado());
 
-  // Restaurar el filtro "Tipo" guardado por el navegador (si el valor ya no
-  // corresponde a una opción del <select>, queda en "Todos").
-  const selFiltro = $('#filtro-tipo');
-  if (selFiltro) {
-    selFiltro.value = leerFiltro();
-    if (!selFiltro.value) selFiltro.value = 'todos';
+  try {
+    const r = await api('/api/printer');
+    impresoraGuardada = r.printer || '';
+  } catch { /* el servidor puede no estar listo aún */ }
+  await cargarImpresoras(impresoraGuardada);
+
+  if ('Notification' in window && Notification.permission === 'default') {
+    $('#fila-notificaciones').hidden = false;
   }
 
-  // Actualización de la app (el botón aparece solo si hay una versión nueva).
-  const btnUpdate = $('#btn-update');
-  if (btnUpdate) {
-    btnUpdate.addEventListener('click', actualizarApp);
-    consultarUpdate();
-    setInterval(consultarUpdate, 5 * 60 * 1000);
-  }
-
+  instalarEventos();
+  consultarUpdate();
+  setInterval(consultarUpdate, 5 * 60 * 1000);
   await refresh();
-  setInterval(refresh, 5000); // refresco automático cada 5 s
+  setInterval(() => refresh({ auto: true }), 5000);
 }
 
 principal();

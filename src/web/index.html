@@ -7,105 +7,242 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <div class="cabecera">
-      <h1>Receptor de documentos de WhatsApp</h1>
-      <span id="estado" class="estado bad">Desconectado</span>
-    </div>
-    <div class="cabe-info">
-      <span id="ultimo-mensaje"></span>
-      <span id="version-app" class="version"></span>
-      <span id="update-estado" class="version"></span>
-      <button id="btn-update" type="button" hidden title="Instala la última versión desde GitHub y reinicia el servicio">Actualizar app</button>
-      <button id="btn-qr" type="button">Escanear QR</button>
-      <button id="btn-limpiar" type="button">Limpiar</button>
-      <button id="btn-notif" type="button" hidden>Activar notificaciones</button>
-      <button id="btn-logs" type="button">Logs</button>
+  <a class="skip-link" href="#lista">Saltar a los documentos</a>
+
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M9 12h6M9 15.5h4.5"/></svg>
+        </div>
+        <div>
+          <p class="eyebrow">Receptor de documentos</p>
+          <h1>Bandeja de WhatsApp</h1>
+        </div>
+      </div>
+      <div class="appbar-actions">
+        <span id="estado" class="status-pill" role="status">Conectando…</span>
+        <button class="printer-chip" id="btn-abrir-impresora" type="button" title="Elegir o cambiar la impresora">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+          <span><small>Impresora</small><strong id="impresora-actual">Predeterminada del sistema</strong></span>
+        </button>
+        <button class="icon-btn" id="btn-sistema" type="button" aria-label="Opciones del sistema" title="Sistema: QR, notificaciones, logs, limpieza y actualización">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.5 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 8.92a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span id="update-dot" class="update-dot" hidden aria-hidden="true"></span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main>
-    <section id="qr-panel" hidden>
-      <p>Escanea este código con tu teléfono: <strong>WhatsApp → Ajustes → Dispositivos vinculados → Vincular dispositivo</strong>.</p>
-      <img id="qr-img" alt="Código QR de WhatsApp">
-      <p id="qr-msg" class="aviso"></p>
+  <main class="page">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <p class="kicker">Bandeja de impresión</p>
+        <h2 id="page-title">Documentos recientes</h2>
+        <p class="lede">Encuentra, revisa e imprime lo que llegó por WhatsApp.</p>
+      </div>
+      <button class="queue-btn" type="button" id="btn-cola" aria-label="Ver estado de la cola de impresión">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+        <span>Cola de impresión</span>
+        <span class="queue-count" id="cola-count">0</span>
+      </button>
     </section>
 
-    <section class="barra">
-      <label for="impresora">Impresora:</label>
-      <select id="impresora">
-        <option value="">(Por defecto — impresora del sistema)</option>
-      </select>
-      <button id="btn-impresora" type="button">Guardar</button>
-      <span id="impresoras-aviso" class="aviso"></span>
-      <label for="filtro-tipo">Tipo:</label>
-      <select id="filtro-tipo">
-        <option value="todos">Todos</option>
-        <option value="pdf">Solo PDF</option>
-        <option value="imagen">Imágenes</option>
-        <option value="otros">Otros</option>
-      </select>
-      <button id="btn-orden" type="button">Antiguos primero</button>
-      <button id="btn-actualizar" type="button">Actualizar</button>
+    <section id="qr-panel" class="qr-panel" hidden aria-label="Vincular WhatsApp">
+      <div>
+        <h2>Vincular WhatsApp</h2>
+        <p>Escanea este código con tu teléfono: <strong>WhatsApp → Ajustes → Dispositivos vinculados → Vincular dispositivo</strong>.</p>
+        <p id="qr-msg" class="aviso" role="status"></p>
+      </div>
+      <img id="qr-img" alt="Código QR de WhatsApp" width="280" height="280">
     </section>
 
-    <div id="toast" hidden></div>
-
-    <div class="zona-doble">
-      <div class="col-lista">
-        <div class="tabla-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Fecha y hora</th>
-                <th>Origen</th>
-                <th>Remitente</th>
-                <th>Nombre de archivo</th>
-                <th>Tamaño</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody id="filas"></tbody>
-          </table>
+    <section class="filters" aria-label="Filtros de documentos">
+      <div class="filters-top">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></svg>
+          <label class="sr-only" for="busqueda">Buscar por archivo o remitente</label>
+          <input id="busqueda" type="search" placeholder="Buscar por archivo o remitente…" autocomplete="off" spellcheck="false">
         </div>
-
-        <div class="paginador">
-          <button id="btn-prev" type="button">‹ Anterior</button>
-          <span id="pagina-info"></span>
-          <button id="btn-next" type="button">Siguiente ›</button>
+        <div class="sort-wrap">
+          <label for="orden">Orden</label>
+          <select id="orden" aria-label="Ordenar documentos">
+            <option value="desc">Más recientes primero</option>
+            <option value="asc">Más antiguos primero</option>
+          </select>
         </div>
       </div>
 
-      <section id="contexto-panel" hidden>
-        <div class="panel-cab">
-          <span id="contexto-titulo"></span>
-          <button id="contexto-cerrar" type="button">✕</button>
+      <div class="filters-bottom">
+        <div class="filter-group">
+          <span class="filter-label" id="tipoLabel">Tipo de archivo</span>
+          <div class="segmented" role="group" aria-labelledby="tipoLabel" id="tipoGroup">
+            <button class="seg-btn" type="button" data-tipo="todos" aria-pressed="true"><span class="check" aria-hidden="true">✓</span><span>Todos</span><span class="count" data-count="tipo-todos">0</span></button>
+            <button class="seg-btn" type="button" data-tipo="pdf" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>PDF</span><span class="count" data-count="tipo-pdf">0</span></button>
+            <button class="seg-btn" type="button" data-tipo="imagen" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Imágenes</span><span class="count" data-count="tipo-imagen">0</span></button>
+            <button class="seg-btn" type="button" data-tipo="otros" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Otros</span><span class="count" data-count="tipo-otros">0</span></button>
+          </div>
         </div>
-        <div id="contexto-msgs"></div>
-      </section>
-    </div>
 
-    <div id="preview-panel" hidden>
-      <div class="panel-cab">
-        <span id="preview-titulo"></span>
-        <button id="preview-imprimir" type="button">Imprimir</button>
-        <button id="preview-cerrar" type="button">✕</button>
+        <div class="filter-group">
+          <span class="filter-label" id="origenLabel">Origen <span class="filter-hint">· Recibidos, ambos o enviados</span></span>
+          <div class="segmented" role="group" aria-labelledby="origenLabel" id="origenGroup">
+            <button class="seg-btn" type="button" data-origen="recibido" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Recibidos</span><span class="count" data-count="origen-recibido">0</span></button>
+            <button class="seg-btn" type="button" data-origen="ambos" aria-pressed="true"><span class="check" aria-hidden="true">✓</span><span>Ambos</span><span class="count" data-count="origen-ambos">0</span></button>
+            <button class="seg-btn" type="button" data-origen="enviado" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Enviados</span><span class="count" data-count="origen-enviado">0</span></button>
+          </div>
+        </div>
+
+        <button class="clear-btn" type="button" id="btn-limpiar-filtros" hidden>Limpiar filtros</button>
       </div>
-      <div id="preview-contenido"></div>
+    </section>
+
+    <div class="summary-row">
+      <p class="summary" id="resumen" aria-live="polite"></p>
+      <span class="clock-note" id="clockNote" title="Las horas usan la zona horaria y el formato de reloj configurado en este dispositivo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span id="formato-reloj">Hora local · formato del dispositivo</span>
+      </span>
     </div>
 
-    <div id="logs-panel" hidden>
-      <div class="panel-cab">
-        <span id="logs-titulo">Registro de diagnóstico</span>
-        <button id="logs-cerrar" type="button">✕</button>
+    <div id="lista" aria-live="polite" aria-label="Documentos"></div>
+
+    <div id="vacio" class="empty" hidden>
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></svg>
       </div>
-      <pre id="logs-contenido"></pre>
+      <h3>No hay documentos con estos filtros</h3>
+      <p id="vacio-texto">Prueba con otro tipo de archivo, cambia el origen o borra la búsqueda.</p>
+      <button class="btn btn-primary" type="button" id="vacio-limpiar">Limpiar filtros</button>
     </div>
 
-    <p id="mensaje" class="mensaje"></p>
+    <div class="paginador">
+      <button id="btn-prev" type="button">‹ Anterior</button>
+      <span id="pagina-info"></span>
+      <button id="btn-next" type="button">Siguiente ›</button>
+    </div>
+
+    <p id="mensaje" class="sr-only" role="status" aria-live="polite"></p>
   </main>
 
-  <script src="/app.js"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <div class="queue-tray" id="cola-tray" hidden role="status">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+    <span id="cola-tray-texto"></span>
+    <button type="button" id="cola-vaciar">Vaciar pendientes</button>
+  </div>
+
+  <!-- Panel lateral: vista previa + contexto del documento seleccionado -->
+  <div id="contexto-scrim" class="scrim" hidden></div>
+  <aside id="contexto-panel" class="drawer" role="dialog" aria-modal="true" aria-labelledby="contexto-titulo" tabindex="-1" hidden>
+    <div class="drawer-head">
+      <div class="type-icon" id="contexto-tipo" aria-hidden="true"></div>
+      <div class="drawer-head-main">
+        <p class="drawer-kicker">Vista previa y contexto</p>
+        <h2 id="contexto-titulo"></h2>
+      </div>
+      <button id="contexto-cerrar" class="drawer-close" type="button" aria-label="Cerrar vista previa y contexto">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-actions">
+        <button id="contexto-imprimir" class="btn btn-primary" type="button">Imprimir</button>
+        <button id="preview-ampliar" class="btn" type="button">Ver en grande</button>
+        <button id="contexto-descargar" class="btn" type="button">Descargar</button>
+      </div>
+      <p id="contexto-aviso" class="aviso" role="status" hidden></p>
+      <section class="drawer-section">
+        <h3>Vista previa del documento</h3>
+        <div id="contexto-preview" class="drawer-preview"></div>
+        <p class="preview-note">Puedes revisarlo en grande antes de imprimir.</p>
+      </section>
+      <section class="drawer-section">
+        <h3>Contexto del chat</h3>
+        <div id="contexto-msgs" class="context-list"></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Visor ampliado dentro de la misma ventana (no usa Fullscreen del navegador) -->
+  <div id="preview-panel" role="dialog" aria-modal="true" aria-labelledby="preview-titulo" hidden>
+    <div class="panel-cab preview-cab">
+      <span id="preview-titulo"></span>
+      <button id="preview-imprimir" class="btn btn-primary" type="button">Imprimir</button>
+      <button id="preview-cerrar" class="btn" type="button" aria-label="Cerrar vista ampliada">✕</button>
+    </div>
+    <div id="preview-contenido"></div>
+  </div>
+
+  <!-- Sistema -->
+  <div id="sistema-panel" class="modal-layer" role="dialog" aria-modal="true" aria-labelledby="sistema-titulo" hidden>
+    <div class="scrim" data-cerrar-sistema></div>
+    <section class="modal-card">
+      <div class="panel-cab">
+        <span id="sistema-titulo">Sistema</span>
+        <span id="version-app" class="version"></span>
+        <button id="sistema-cerrar" class="drawer-close" type="button" aria-label="Cerrar sistema">✕</button>
+      </div>
+      <div class="system-body">
+        <div class="sys-row">
+          <div><strong>Conexión con WhatsApp</strong><p>Vuelve a mostrar el código QR para vincular el teléfono.</p></div>
+          <button id="btn-qr" class="btn" type="button">Escanear QR</button>
+        </div>
+        <div class="sys-row" id="fila-notificaciones" hidden>
+          <div><strong>Notificaciones</strong><p>Avisa cuando llega un documento o cambia la conexión.</p></div>
+          <button id="btn-notif" class="btn" type="button">Activar notificaciones</button>
+        </div>
+        <div class="sys-row">
+          <div><strong>Actualización</strong><p id="update-estado">Comprobando…</p></div>
+          <button id="btn-update" class="btn btn-primary" type="button" hidden>Actualizar app</button>
+        </div>
+        <div class="sys-row">
+          <div><strong>Diagnóstico</strong><p>Últimas 120 líneas del registro de la aplicación.</p></div>
+          <button id="btn-logs" class="btn" type="button">Ver logs</button>
+        </div>
+        <div class="sys-row sys-danger">
+          <div><strong>Archivos descargados</strong><p>Elimina todos los archivos locales. El historial se conserva y vuelve a “Solo en WhatsApp”.</p></div>
+          <button id="btn-limpiar" class="btn btn-danger" type="button">Limpiar archivos</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Impresora -->
+  <div id="impresora-panel" class="modal-layer" role="dialog" aria-modal="true" aria-labelledby="impresora-titulo" hidden>
+    <div class="scrim" data-cerrar-impresora></div>
+    <section class="modal-card modal-small">
+      <div class="panel-cab">
+        <span id="impresora-titulo">Impresora</span>
+        <button id="impresora-cerrar" class="drawer-close" type="button" aria-label="Cerrar impresora">✕</button>
+      </div>
+      <div class="printer-body">
+        <p class="modal-help">Se usa cuando envías un documento a imprimir.</p>
+        <label for="impresora">Impresora del sistema</label>
+        <select id="impresora">
+          <option value="">(Por defecto — impresora del sistema)</option>
+        </select>
+        <span id="impresoras-aviso" class="aviso" role="status"></span>
+        <div class="modal-actions">
+          <button id="btn-guardar-impresora" class="btn btn-primary" type="button">Guardar</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Logs -->
+  <div id="logs-panel" class="modal-layer" role="dialog" aria-modal="true" aria-labelledby="logs-titulo" hidden>
+    <div class="scrim" data-cerrar-logs></div>
+    <section class="modal-card logs-card">
+      <div class="panel-cab">
+        <span id="logs-titulo">Registro de diagnóstico</span>
+        <button id="logs-cerrar" class="drawer-close" type="button" aria-label="Cerrar registro">✕</button>
+      </div>
+      <pre id="logs-contenido"></pre>
+    </section>
+  </div>
+
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -8,9 +8,9 @@ Receptor **headless** de documentos de WhatsApp para una máquina **Fedora Linux
 
 1. Se conecta a WhatsApp por QR (la primera vez, o si se desvincula) y queda enlazado en segundo plano.
 2. Cuando llega un **documento o imagen**, lo registra en `data/documents.json` (escritura atómica) y avisa con una **notificación no intrusiva** (aviso del navegador + toast, **sin enviar ningún mensaje**).
-3. La web (`http://127.0.0.1:8787`) muestra la tabla paginada (**25 elementos por página**): **Fecha y hora · Origen · Remitente · Nombre de archivo · Tamaño · Estado · Acciones**.
-4. **Vista previa** abre el PDF/imagen en la misma página (modal) antes de imprimir; **Descargar** guarda el archivo en `~/WhatsAppDocs/` (nombre saneado, sin colisiones) y **Imprimir** descarga (si hace falta) y manda a la impresora **de a un documento por vez** — los clics nunca se pierden ni se "saltan" documentos.
-5. Al tocar una fila se muestra el **contexto del documento** en solo lectura: **hasta 4 mensajes anteriores y hasta 4 posteriores** al archivo (según lo que haya llegado). Refresco automático cada 5 segundos.
+3. La web (`http://127.0.0.1:8787`) muestra una bandeja paginada (**25 elementos por página**) con búsqueda, filtros en botones por **tipo** (`Todos`, `PDF`, `Imágenes`, `Otros`) y **origen** (`Recibidos`, `Ambos`, `Enviados`), orden explícito y documentos agrupados por día local. La hora sigue el formato de reloj de 12 o 24 horas que expone el dispositivo.
+4. **Vista previa** abre un panel lateral con el PDF/imagen y el contexto del chat; **Ver en grande** abre el visor ampliado dentro de la misma ventana (sin pantalla completa real) con el botón **Imprimir**. Al terminar la solicitud de impresión de ese documento, el visor se cierra y vuelve a la lista. **Descargar** guarda el archivo en `~/WhatsAppDocs/` y **Imprimir** descarga si hace falta y manda a la impresora **de a un documento por vez**.
+5. El **contexto del documento** es de solo lectura: **hasta 4 mensajes anteriores y hasta 4 posteriores** al archivo (según lo que haya llegado). Refresco automático cada 5 segundos (se pausa mientras hay un panel abierto o el foco está en la lista).
 
 ## Requisitos
 
@@ -136,26 +136,28 @@ Los `.tgz` respetan `.gitignore` (`npm pack`): no llevan `node_modules` ni `data
 
 ## Uso diario
 
-Servicio arriba → documento recibido → tabla (25 por página) → **Vista previa** (opcional) → **Imprimir**. **Imprimir** descarga automáticamente si hace falta y manda a la cola de impresión **de a un documento por vez**: si tocás Imprimir en varios seguidos, todos se imprimen en orden (nada se salta). También se muestran los documentos **enviados** desde el teléfono vinculado (columna "Origen": Enviado / Recibido), con el botón para alternar **Nuevos primero / Antiguos primero** (la paginación sigue el orden elegido).
+Servicio arriba → documento recibido → filtrar o buscar → **Vista previa** (opcional) → **Ver en grande** (visor ampliado dentro de la ventana) → **Imprimir**. **Imprimir** descarga automáticamente si hace falta y manda a la cola de impresión **de a un documento por vez**: si se pulsa Imprimir en varios seguidos, todos se imprimen en orden (nada se salta). La cola muestra el trabajo actual y los pendientes; **Vaciar pendientes** quita los que aún no empezaron sin cancelar el que está en curso.
 
+- **Filtros y búsqueda**: los botones de **Tipo de archivo** y **Origen** muestran cuál está activo (relleno + ✓ + `aria-pressed`) y su conteo; los conteos se recalculan con el otro filtro y la búsqueda. La búsqueda cubre nombre de archivo, leyenda y remitente resuelto. **Limpiar filtros** vuelve a `Todos` + `Ambos`. El tipo se recuerda por navegador.
+- **Fechas**: los documentos se agrupan bajo `Hoy`, `Ayer` o la fecha completa local; cada fila muestra solo la hora. Se usa la zona horaria del dispositivo y el ciclo de reloj de 12 o 24 h que expone el navegador (en este equipo, 12 h con `a. m.`/`p. m.`).
 - **Notificaciones no intrusivas**: al llegar un documento (o al perderse/restablecerse la conexión) hay un toast en la esquina y, con el permiso activado (botón **"Activar notificaciones"**), un aviso del navegador. **El programa nunca envía mensajes de WhatsApp.**
-- **Contexto del documento**: al tocar una fila se muestra la **ventana alrededor del documento**: hasta **4 mensajes anteriores** y hasta **4 posteriores** (los que hayan llegado; si no hay, muestra los que existan). La ventana se **guarda por documento** en `data/documents.json` al registrarse (los mensajes posteriores se suman a medida que llegan); para documentos recibidos antes de esta versión se reconstruye con mejor esfuerzo desde `data/chatlog.json`.
-- **Limpieza**: botón **"Limpiar"** (junto a Escanear QR y Logs) elimina TODOS los archivos descargados de la máquina (con confirmación; la lista los conserva como "Pendiente"). Además el servicio borra automáticamente y en silencio los archivos descargados de más de **3 días** (al arrancar y cada 10 min), y también se limpia con un clic. Esto no afecta el historial en `data/documents.json`.
+- **Contexto del documento**: al seleccionar un documento se abre el panel lateral con su vista previa y la **ventana alrededor del archivo**: hasta **4 mensajes anteriores** y hasta **4 posteriores** (los que hayan llegado; si no hay, muestra los que existan). La ventana se **guarda por documento** en `data/documents.json` al registrarse (los mensajes posteriores se suman a medida que llegan); para documentos recibidos antes de esta versión se reconstruye con mejor esfuerzo desde `data/chatlog.json`.
+- **Sistema (botón de engranaje)**: reúne **Escanear QR**, **Activar notificaciones**, **Actualizar app**, **Ver logs** y **Limpiar archivos**. La limpieza elimina TODOS los archivos descargados de la máquina (con confirmación; el historial se conserva y los documentos vuelven a **"Solo en WhatsApp"**). Además el servicio borra automáticamente y en silencio los archivos descargados de más de **3 días** (al arrancar y cada 10 min). Esto no afecta el historial en `data/documents.json`.
 - **Historial**: todos los documentos registrados se guardan y **se recuperan tras reiniciar el equipo** (se cargan de `data/documents.json` al arrancar). Al reconectar, también se registran **los documentos recibidos mientras el equipo estuvo apagado o sin red** (catch-up). Al **vincular por primera vez**, además se aprovecha la **sincronización de historial** que WhatsApp envía desde el teléfono (si la envía: cubre chats recientes, sin garantías ni historial completo). No se pide el historial completo a propósito (evita consumir RAM en máquinas con poca memoria). Ver Solución de problemas.
-- **Impresora**: un **dropdown** con las impresoras detectadas por el sistema (`lpstat -a`); la primera opción, "(Por defecto — impresora del sistema)", equivale a `lp` sin `-d`; cualquier otra equivale a `lp -d <nombre>`. Si la detección falla (sin CUPS) se muestra el aviso y se puede guardar igualmente el nombre manualmente si se conoce.
+- **Impresora**: el chip de impresora de la cabecera abre el selector con las impresoras detectadas por el sistema (`lpstat -a`); la primera opción, "(Por defecto — impresora del sistema)", equivale a `lp` sin `-d`; cualquier otra equivale a `lp -d <nombre>`. Si la detección falla (sin CUPS) se muestra el aviso y se puede guardar igualmente el nombre manualmente si se conoce.
 - Los archivos quedan en `~/WhatsAppDocs/` (configurable en `config.json`).
 - El estado muestra **Conectado / Reconectando / Desconectado (requiere QR)** y el QR se refresca automáticamente cuando hace falta.
 
 ## Actualizar la app
 
-En la cabecera de la web aparece **Actualizar app** cuando hay un commit nuevo en `main` respecto al instalado (la web consulta GitHub cada tanto; si está todo igual muestra "Al día").
+En el panel **Sistema** (engranaje) aparece **Actualizar app** cuando hay un commit nuevo en `main` respecto al instalado (también se enciende un punto ámbar en el engranaje). La web consulta GitHub cada tanto; si está todo igual muestra "Al día".
 
-1. Clic en **Actualizar app** → confirmar.
+1. Abrir **Sistema** → clic en **Actualizar app** → confirmar.
 2. El servidor (mismo proceso Node) baja el `.tar.gz` oficial del último commit de `main` desde GitHub, lo extrae con el `tar` del sistema y copia los archivos sobre la carpeta de la app.
 3. Conserva `data/` (sesión, documentos, logs), `config.json` (impresora), `.git/`, `node_modules/` y `docs/`. Si `package.json` o `package-lock.json` cambiaron, ejecuta `npm install`.
 4. Sale con código 1 para que lo reinicie el supervisor: systemd de usuario en Linux (~5 s) o la Tarea programada en Windows (~1 min). La página espera y se recarga sola.
 
-No usa git ni el instalador: sirve igual en un clon que en una carpeta copiada a mano, en Fedora o Windows. Si la app se inició a mano (`npm start`), no hay supervisor: se aplican los archivos y la web avisa que hay que reiniciar el proceso. El detalle queda en el log (botón **Logs**).
+No usa git ni el instalador: sirve igual en un clon que en una carpeta copiada a mano, en Fedora o Windows. Si la app se inició a mano (`npm start`), no hay supervisor: se aplican los archivos y la web avisa que hay que reiniciar el proceso. El detalle queda en el log (**Sistema → Ver logs**).
 
 ## API (solo loopback)
 
@@ -165,14 +167,14 @@ No usa git ni el instalador: sirve igual en un clon que en una carpeta copiada a
 | `GET /api/update/status` | `{ version, installedCommit, latest: { commit, date, message } \| null, available, error? }` — consulta GitHub (último commit de `main`) |
 | `POST /api/update` | descarga el `.tar.gz` oficial de `main`, lo aplica conservando `data/` y `config.json`, corre `npm install` si cambiaron dependencias y reinicia el servicio → `{ ok, commit, deps, restarting }` \| `409` si ya hay una en curso |
 | `GET /api/qr` | `{ qrBase64 }` (PNG) o `404` si no hay QR pendiente |
-| `GET /api/documents` | lista **paginada**: `{ documents, total, offset, limit }` — `?limit=25&offset=0` y `&order=asc` (antiguos primero) |
+| `GET /api/documents` | lista **paginada** y filtrada: `{ documents, total, offset, limit, filters, counts }` — `?limit=25&offset=0`, `&order=asc`, `&tipo=todos\|pdf\|imagen\|otros`, `&origen=ambos\|recibido\|enviado`, `&q=texto`; `counts` trae los conteos de los botones de tipo y origen |
 | `POST /api/documents/:id/download` | descarga la media a `~/WhatsAppDocs/` → `{ ok, fileName, path }` |
 | `GET /api/documents/:id/file` | sirve el archivo descargado (vista previa; solo desde `downloadsDir`) |
 | `POST /api/documents/:id/print` | ejecuta `lp` → `{ ok, message }` |
 | `GET /api/documents/:id/contexto` | ventana del documento: `{ before, after, filename, ... }` — hasta 4 mensajes antes y hasta 4 después |
 | `GET /api/chat/:jid/messages` | `{ chat, messages }` — últimos mensajes del chat (`?limit=10`, útil para depuración) |
 | `GET /api/debug-log` | `{ file, lines }` — últimas líneas del log de diagnóstico (`data/receptor-debug.log`) |
-| `POST /api/limpiar` | elimina TODOS los archivos descargados (los registros pasan a "Pendiente") → `{ ok, borrados, bytes }` |
+| `POST /api/limpiar` | elimina TODOS los archivos descargados (los registros pasan a `status: pending`; en la UI se muestran como "Solo en WhatsApp") → `{ ok, borrados, bytes }` |
 | `GET/POST /api/printer` | leer/guardar el nombre de impresora |
 | `GET /api/printers` | `{ printers: [...], error? }` — impresoras del sistema (`lpstat -a`) |
 
@@ -256,7 +258,7 @@ Las soluciones con comandos de terminal (`systemctl`, `journalctl`, `chmod`, `lp
 | Documentos anteriores no aparecen tras reiniciar | Desde esta versión se recargan solos (se guardan en `data/documents.json` y el arranque los carga). Si no aparecen, verifica que el registro exista en ese archivo |
 | Mensajes de antes de instalar el receptor | No se pueden recuperar: WhatsApp no entrega historial antiguo al protocolo. Al vincular, el receptor registra lo que el teléfono envíe en la sincronización inicial (chats recientes, no garantizado) y desde ahí en adelante |
 | Ver qué falla (documentos anteriores, conexión, descargas) | Botón **"Logs"** en la web (últimas 120 líneas de `data/receptor-debug.log`; también `data/baileys.log` con el detalle JSON del protocolo) |
-| ¿Cómo aplico una actualización? | Botón **Actualizar app** en la web (ver [Actualizar la app](#actualizar-la-app)): baja el código oficial de GitHub sin git y reinicia el servicio sola. El instalador (`Instalar.desktop` / `instalar.ps1`) ya no actualiza: solo instala/reinicia. Si la app corre a mano (`npm start`), reiniciá el proceso después |
+| ¿Cómo aplico una actualización? | **Sistema → Actualizar app** en la web (ver [Actualizar la app](#actualizar-la-app)): baja el código oficial de GitHub sin git y reinicia el servicio sola. El instalador (`Instalar.desktop` / `instalar.ps1`) ya no actualiza: solo instala/reinicia. Si la app corre a mano (`npm start`), reiniciá el proceso después |
 | La web dice "No se pudo actualizar: …" | Mirá el texto (p. ej. "GitHub respondió 403/500", "sin red", "falló npm install"). Reintentar cuando vuelva la red. Si el mensaje dice que el servicio no volvió a tiempo, recargá la página o `systemctl --user restart whatsapp-doc-receiver` |
 | "No se pudo leer el log: No encontrado" | El servicio está corriendo **código viejo** (la página y el botón vienen de disco, pero el proceso en memoria no tiene la ruta). Reiniciá el servicio: `Restart-ScheduledTask whatsapp-doc-receiver` (Windows) o `systemctl --user restart whatsapp-doc-receiver` (Linux), y recargá la página con F5. La cabecera debe mostrar `v1.1.0` |
 | No llegan mensajes | La app ve mensajes nuevos tras el enlace (+ catch-up al reconectar). Verifica que el ítem sea un documento/imagen (no un sticker/enlace) y que el registro esté en `data/documents.json` |
