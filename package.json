@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/simulate.js && node test/queue.js && node test/update.js"
+    "test": "node test/simulate.js && node test/queue.js && node test/mensajes.js && node test/update.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "6.7.24",

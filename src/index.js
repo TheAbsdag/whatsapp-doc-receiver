@@ -23,6 +23,7 @@ import QRCode from 'qrcode'
 import * as baileys from './baileys.js'
 import * as updateMod from './update.js'
 import * as store from './store.js'
+import { registroDescargable } from './mensajes.js'
 import { readJson, writeJsonAtomic, saveDownload, sanitizeFilename } from './files.js'
 import { printDocument, listPrinters } from './printer.js'
 import { dbg, debugInit, leerUltimas, DEBUG_FILE } from './diag.js'
@@ -362,7 +363,9 @@ export function createApp({ config, api, updater } = {}) {
         const origen = ['ambos', 'recibido', 'enviado'].includes(q.get('origen')) ? q.get('origen') : 'ambos'
         const busqueda = String(q.get('q') || '').trim().slice(0, 200)
         const termino = busqueda.toLocaleLowerCase('es')
-        const historial = store.list()
+        // Los stubs de view-once ya abiertos (o media vencida sin URL/clave)
+        // no se pueden mostrar ni imprimir: no entran a la bandeja.
+        const historial = store.list().filter(registroDescargable)
         // La búsqueda usa el remitente ya resuelto (igual que la tabla), no el JID crudo.
         const conBusqueda = termino
           ? historial.filter((d) => {

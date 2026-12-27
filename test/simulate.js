@@ -58,7 +58,7 @@ function registro(id, filename, size = 12345, ts = new Date().toISOString(), fro
       key: { id, remoteJid: '5491155555555@s.whatsapp.net', fromMe },
       pushName: fromMe ? '' : 'Probador',
       messageTimestamp: Math.floor(new Date(ts).getTime() / 1000),
-      message: { documentMessage: { fileName: filename, mimetype: mime, fileLength: size } },
+      message: { documentMessage: { fileName: filename, mimetype: mime, fileLength: size, url: 'https://example.invalid/test', mediaKey: Buffer.from('test') } },
     },
   }
 }
@@ -523,6 +523,26 @@ console.log('\n[21] Persistencia por lotes para la sincronización de historial'
   const docsDespues = fs.readFileSync(docsFile, 'utf8')
   ok(chatsDespues.includes('BATCH-CHAT-1') && chatsDespues.includes('BATCH-CHAT-2'), 'flush persiste los mensajes de chat pendientes')
   ok(docsDespues.includes('BATCH-DOC-1'), 'flush persiste los documentos pendientes')
+}
+
+console.log('\n[22] La bandeja oculta stubs de view-once sin media descargable')
+{
+  const totalAntes = (await api('/api/documents?limit=200&offset=0')).data.total
+  const stub = registro('STUB-VO-1', 'visto.jpg', 100, new Date().toISOString(), false, 'image/jpeg')
+  stub.message.message = {
+    imageMessage: { mimetype: 'image/jpeg', viewOnce: true, caption: 'ya visto' },
+    messageContextInfo: {},
+  }
+  store.add(stub)
+  const r = await api('/api/documents?limit=200&offset=0')
+  ok(r.data.total === totalAntes && !r.data.documents.some((d) => d.id === 'STUB-VO-1'),
+    'stub view-once sin URL/mediaKey no aparece ni suma en la bandeja')
+  const ctx = await api('/api/documents/STUB-VO-1/contexto')
+  ok(ctx.status === 200, 'el registro sigue en el historial interno (no se borra)')
+
+  store.add(registro('VALID-VO-1', 'valido.jpg', 100, new Date().toISOString(), false, 'image/jpeg'))
+  const r2 = await api('/api/documents?limit=200&offset=0')
+  ok(r2.data.documents.some((d) => d.id === 'VALID-VO-1'), 'un documento con media descargable sí aparece')
 }
 
 server.close()

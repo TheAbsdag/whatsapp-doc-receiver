@@ -8,7 +8,7 @@ Receptor **headless** de documentos de WhatsApp para una máquina **Fedora Linux
 
 1. Se conecta a WhatsApp por QR (la primera vez, o si se desvincula) y queda enlazado en segundo plano.
 2. Cuando llega un **documento o imagen**, lo registra en `data/documents.json` (escritura atómica) y avisa con una **notificación no intrusiva** (aviso del navegador + toast, **sin enviar ningún mensaje**).
-3. La web (`http://127.0.0.1:8787`) muestra una bandeja paginada (**25 elementos por página**) con búsqueda, filtros en botones por **tipo** (`Todos`, `PDF`, `Imágenes`, `Otros`) y **origen** (`Recibidos`, `Ambos`, `Enviados`), orden explícito y documentos agrupados por día local. La hora sigue el formato de reloj de 12 o 24 horas que expone el dispositivo.
+3. La web (`http://127.0.0.1:8787`) muestra una bandeja paginada (**25 elementos por página**) con búsqueda, filtros en botones por **tipo** (`Todos`, `PDF`, `Imágenes`, `Otros`) y **origen** (`Recibidos`, `Ambos`, `Enviados`), orden explícito y documentos agrupados por día local. La hora sigue el formato de reloj de 12 o 24 horas que expone el dispositivo. Solo se listan documentos/imágenes con media descargable: los stubs de view-once ya vistos (sin URL/clave) y el historial vencido sin metadatos no aparecen como documentos rotos.
 4. **Vista previa** abre un panel lateral con el PDF/imagen y el contexto del chat; **Ver en grande** abre el visor ampliado dentro de la misma ventana (sin pantalla completa real) con el botón **Imprimir**. Al terminar la solicitud de impresión de ese documento, el visor se cierra y vuelve a la lista. **Descargar** guarda el archivo en `~/WhatsAppDocs/` y **Imprimir** descarga si hace falta y manda a la impresora **de a un documento por vez**.
 5. El **contexto del documento** es de solo lectura: **hasta 4 mensajes anteriores y hasta 4 posteriores** al archivo (según lo que haya llegado). Refresco automático cada 5 segundos (se pausa mientras hay un panel abierto o el foco está en la lista).
 
@@ -209,6 +209,7 @@ kiosk.sh                 # abre la web UNA vez en el navegador predeterminado
 src/
   index.js               # servidor HTTP plano + API + arranque
   baileys.js             # conexión, QR, reconexión, descarga de media
+  mensajes.js            # desempaqueta view-once/ephemeral y valida media descargable
   update.js              # actualización desde la web: baja GitHub, copia, reinicia
   store.js               # data/documents.json + chatlog.json (JSON atómico)
   diag.js                # registro de diagnóstico en data/receptor-debug.log
@@ -218,6 +219,7 @@ src/
 test/
   simulate.js            # simulación sin WhatsApp (npm test)
   queue.js               # cola FIFO de impresión del cliente (npm test)
+  mensajes.js            # validación de view-once y media sin metadatos (npm test)
   update.js              # tests de la actualización (tarball real + fetch simulado)
   fake-lp.js             # lp falso para el test
 data/                    # sesión auth + documentos.json (gitignored)
@@ -234,13 +236,14 @@ El entorno de desarrollo no tiene WhatsApp real, CUPS ni systemd, así que la si
 - **paginación** (`limit`/`offset`/`total`, `order=asc`), **contexto de chat** (`/api/chat/:jid/messages`, recorte a 10), **vista previa** (`/api/documents/:id/file`: 200/409/403, contenido correcto) y **recuperación del historial tras un reinicio simulado** (store recargado de disco);
 - **ventana por documento**: 4 mensajes antes + hasta 4 después (tope), mensajes entre archivos que cuentan para ambos, alias teléfono ↔ `@lid`, nombres legibles y reconstrucción desde el chatlog para documentos viejos;
 - **filtros por origen y búsqueda**, con conteos recíprocos, y **persistencia por lotes** para que la sincronización de historial no reescriba disco por cada mensaje;
+- **validación de mensajes**: desempaqueta `viewOnceMessageV2`, `documentWithCaptionMessage` y `ephemeralMessage`; descarta stubs sin `url`/`mediaKey` y verifica que el registro sea visible;
 - errores: `404` id inexistente, `409` imprimir sin descargar; QR PNG base64; persistencia atómica sin `.tmp` residuales.
 
 ```bash
-npm test    # → SIMULACIÓN OK + COLA DE IMPRESIÓN OK + UPDATE OK
+npm test    # → SIMULACIÓN OK + COLA DE IMPRESIÓN OK + MENSAJES OK + UPDATE OK
 ```
 
-`npm test` corre también `test/queue.js` (FIFO, deduplicación, callbacks de la vista previa y errores) y `test/update.js` (actualización desde la web): usa un `.tar.gz` real creado con el `tar` del sistema y un `fetch` simulado, y verifica la copia de archivos, que `data/`, `config.json`, `.git`, `node_modules` y `docs` queden intactos, que `npm install` corra solo si cambian dependencias, los errores (HTTP 500, npm que falla) y los endpoints `/api/update/status` y `POST /api/update` (incluido el `409` de dos actualizaciones a la vez).
+`npm test` corre también `test/queue.js` (FIFO, deduplicación, callbacks de la vista previa y errores), `test/mensajes.js` (contenedores view-once/ephemeral y stubs sin media) y `test/update.js` (actualización desde la web): usa un `.tar.gz` real creado con el `tar` del sistema y un `fetch` simulado, y verifica la copia de archivos, que `data/`, `config.json`, `.git`, `node_modules` y `docs` queden intactos, que `npm install` corra solo si cambian dependencias, los errores (HTTP 500, npm que falla) y los endpoints `/api/update/status` y `POST /api/update` (incluido el `409` de dos actualizaciones a la vez).
 
 En la máquina Fedora, sustituye la impresora simulada por una real: `lpstat -p` y, si no hay ninguna, crea una de pruebas con `lpadmin` (`lpadmin -p test -E -P /usr/share/cups/model/...` o un filtro "Raw").
 

@@ -19,7 +19,8 @@ import makeWASocket, {
   downloadMediaMessage,
 } from '@whiskeysockets/baileys'
 import { dbg } from './diag.js'
-import { contactosGet, contactosSet } from './store.js'
+import { contactosSet } from './store.js'
+import { extraerDocumento, extraerChat, esContexto } from './mensajes.js'
 
 const DATA_DIR = path.resolve(process.env.WHATSAPP_DOC_RECEIVER_DATA_DIR || 'data')
 const BAIL_LOGFILE = path.join(DATA_DIR, 'baileys.log')
@@ -71,51 +72,6 @@ export async function downloadMedia(message) {
       ? { reuploadRequest: (msg) => sock.updateMediaMessage(msg) }
       : {}),
   })
-}
-
-/** Extrae la info de un documento/imagen; devuelve null para el resto. */
-function extraerDocumento(msg) {
-  const doc = msg.message?.documentMessage
-  const img = msg.message?.imageMessage
-  const m = doc || img
-  if (!m) return null
-  const jid = msg.key?.remoteJid || ''
-  return {
-    kind: img ? 'imagen' : 'documento',
-    filename: doc ? String(m.fileName || '') : '',
-    mime: m.mimetype || (img ? 'image/jpeg' : 'application/octet-stream'),
-    size: Number(m.fileLength || 0),
-    caption: String(m.caption || m.captions?.[0]?.caption || ''),
-    // Apodo del mensaje → nombre guardado del contacto (historial trae @lid sin
-    // pushName) → participante → jid: así se muestra un nombre legible.
-    from: msg.pushName || contactosGet(jid) || msg.participant || jid,
-  }
-}
-
-/** Info mínima de cualquier mensaje (texto, documento o imagen) para el contexto del chat. */
-function extraerChat(msg) {
-  const m = msg.message || {}
-  const doc = m.documentMessage
-  const img = m.imageMessage
-  const media = doc || img
-  const text = String(m.conversation || m.extendedTextMessage?.text || m.caption || '')
-  return {
-    kind: media ? (img ? 'imagen' : 'documento') : text ? 'texto' : 'otro',
-    text,
-    filename: doc ? String(doc.fileName || '') : '',
-    mime: media ? String(media.mimetype || '') : '',
-  }
-}
-
-/**
- * ¿Es un mensaje con contenido de chat (texto, documento o imagen)?
- * Filtra protocolMessage (sincronización, revocaciones, ediciones), reacciones,
- * llamadas y demás ruido que llega por 'append' y por el historial.
- */
-function esContexto(msg) {
-  const m = msg?.message || null
-  if (!m || m.protocolMessage) return false
-  return !!(m.conversation || m.extendedTextMessage || m.documentMessage || m.imageMessage)
 }
 
 /**
