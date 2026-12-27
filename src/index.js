@@ -5,6 +5,7 @@
 //   GET  /api/status            → { connected, loggedIn, requiresQr, lastMessageAt }
 //   GET  /api/qr                → { qrBase64 } (PNG) | 404
 //   GET  /api/documents         → { documents, total, offset, limit } (paginado)
+//                                  filtros: tipo, origen, q; incluye counts para los botones
 //   POST /api/documents/:id/download → { ok, fileName, path } | 404/500
 //   GET  /api/documents/:id/file    → sirve el archivo descargado (vista previa) | 404/409/403
 //   POST /api/documents/:id/print    → { ok, message } | 404/409/500
@@ -200,6 +201,13 @@ function coincideTipo(d, tipo) {
   return true
 }
 
+/** ¿El documento coincide con el filtro de origen? (ambos | recibido | enviado) */
+function coincideOrigen(d, origen) {
+  if (origen === 'recibido') return d.direction !== 'sent'
+  if (origen === 'enviado') return d.direction === 'sent'
+  return true
+}
+
 /** Vista pública de un registro (sin el mensaje crudo de WhatsApp). */
 function publico(d) {
   // Remitente legible: si quedó guardado como jid (historial/catch-up, a veces
@@ -349,15 +357,42 @@ export function createApp({ config, api, updater } = {}) {
         const q = u.searchParams
         const limit = Math.min(200, Math.max(1, parseInt(q.get('limit') || '25', 10) || 25))
         const offset = Math.max(0, parseInt(q.get('offset') || '0', 10) || 0)
-        const tipo = q.get('tipo') || 'todos' // todos | pdf | imagen | otros
-        let todos = store.list()
-        if (tipo !== 'todos') todos = todos.filter((d) => coincideTipo(d, tipo))
-        const base = q.get('order') === 'asc' ? [...todos].reverse() : todos
+        const tipo = ['todos', 'pdf', 'imagen', 'otros'].includes(q.get('tipo')) ? q.get('tipo') : 'todos'
+        const origen = ['ambos', 'recibido', 'enviado'].includes(q.get('origen')) ? q.get('origen') : 'ambos'
+        const busqueda = String(q.get('q') || '').trim().slice(0, 200)
+        const termino = busqueda.toLocaleLowerCase('es')
+        const historial = store.list()
+        // La búsqueda usa el remitente ya resuelto (igual que la tabla), no el JID crudo.
+        const conBusqueda = termino
+          ? historial.filter((d) => {
+              const remitente = publico(d).from || ''
+              return `${d.filename || ''} ${d.caption || ''} ${remitente}`.toLocaleLowerCase('es').includes(termino)
+            })
+          : historial
+        const porOrigen = conBusqueda.filter((d) => coincideOrigen(d, origen))
+        const porTipo = conBusqueda.filter((d) => coincideTipo(d, tipo))
+        const counts = {
+          tipo: {
+            todos: porOrigen.length,
+            pdf: porOrigen.filter((d) => coincideTipo(d, 'pdf')).length,
+            imagen: porOrigen.filter((d) => coincideTipo(d, 'imagen')).length,
+            otros: porOrigen.filter((d) => coincideTipo(d, 'otros')).length,
+          },
+          origen: {
+            recibido: porTipo.filter((d) => coincideOrigen(d, 'recibido')).length,
+            ambos: porTipo.length,
+            enviado: porTipo.filter((d) => coincideOrigen(d, 'enviado')).length,
+          },
+        }
+        const filtrados = conBusqueda.filter((d) => coincideTipo(d, tipo) && coincideOrigen(d, origen))
+        const base = q.get('order') === 'asc' ? [...filtrados].reverse() : filtrados
         return json(res, 200, {
           documents: base.slice(offset, offset + limit).map(publico),
-          total: todos.length,
+          total: filtrados.length,
           offset,
           limit,
+          filters: { tipo, origen, q: busqueda },
+          counts,
         })
       }
 

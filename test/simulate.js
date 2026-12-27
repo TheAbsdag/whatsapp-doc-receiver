@@ -384,6 +384,30 @@ console.log('\n[18] Filtro por tipo (solo PDF / imágenes / otros) y alias de ch
   ok(conNombre.from === 'Juan Pérez', `contexto con nombre legible: ${conNombre.from}`)
 }
 
+console.log('\n[18b] Filtro por origen, búsqueda y conteos recíprocos')
+{
+  let r = await api('/api/documents?limit=25&offset=0&origen=recibido')
+  ok(r.data.total === 5 && r.data.documents.length === 5 && r.data.documents.every((d) => d.direction === 'received'),
+    `origen=recibido → ${r.data.total} documentos recibidos`)
+  r = await api('/api/documents?limit=25&offset=0&origen=enviado')
+  ok(r.data.total === 1 && r.data.documents[0].id === 'TESTDOC-5' && r.data.documents[0].direction === 'sent',
+    'origen=enviado → solo TESTDOC-5')
+  r = await api('/api/documents?limit=25&offset=0&origen=ambos')
+  ok(r.data.total === 6 && r.data.documents.length === 6, 'origen=ambos → recibidos y enviados')
+  r = await api('/api/documents?limit=25&offset=0&tipo=pdf&origen=enviado')
+  ok(r.data.total === 1 && r.data.documents[0].id === 'TESTDOC-5', 'tipo=pdf + origen=enviado → solo TESTDOC-5')
+  ok(r.data.counts?.tipo?.todos === 1 && r.data.counts?.tipo?.pdf === 1 && r.data.counts?.tipo?.imagen === 0 && r.data.counts?.tipo?.otros === 0,
+    `conteos de tipo con origen=enviado: ${JSON.stringify(r.data.counts?.tipo)}`)
+  ok(r.data.counts?.origen?.recibido === 4 && r.data.counts?.origen?.ambos === 5 && r.data.counts?.origen?.enviado === 1,
+    `conteos de origen con tipo=pdf: ${JSON.stringify(r.data.counts?.origen)}`)
+  r = await api('/api/documents?limit=25&offset=0&q=foto')
+  ok(r.data.total === 1 && r.data.documents[0].id === 'TESTDOC-IMG', 'búsqueda q=foto → TESTDOC-IMG')
+  r = await api('/api/documents?limit=25&offset=0&q=JUAN')
+  ok(r.data.total === 1 && r.data.documents[0].id === 'TESTDOC-1', 'búsqueda q=JUAN encuentra por remitente resuelto (sin distinguir mayúsculas)')
+  r = await api('/api/documents?limit=25&offset=0&q=informe')
+  ok(r.data.total === 3, `búsqueda q=informe → ${r.data.total} coincidencias por nombre`)
+}
+
 console.log('\n[19] Contexto por documento: 4 antes + hasta 4 después')
 {
   const jid = '5491155555555@s.whatsapp.net'

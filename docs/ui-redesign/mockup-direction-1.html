@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Propuesta · Bandeja de documentos de WhatsApp</title>
+<style>
+  :root {
+    --bg: #f2f5f3;
+    --surface: #ffffff;
+    --surface-soft: #f7f9f8;
+    --ink: #17212b;
+    --ink-soft: #4c5a66;
+    --muted: #74808b;
+    --line: #dfe5e1;
+    --line-strong: #cbd5cf;
+    --brand: #0d5c50;
+    --brand-strong: #09483f;
+    --brand-soft: #e4f2ee;
+    --received-ink: #184e9e;
+    --received-bg: #e8f1ff;
+    --received-line: #c7dbfb;
+    --sent-ink: #65308a;
+    --sent-bg: #f4ecfb;
+    --sent-line: #e1cff1;
+    --pdf-ink: #b0392f;
+    --pdf-bg: #fdecea;
+    --image-ink: #186a70;
+    --image-bg: #e4f4f4;
+    --other-ink: #5c6670;
+    --other-bg: #edf0f2;
+    --ok-ink: #186341;
+    --ok-bg: #e6f4ec;
+    --warn-ink: #7a5208;
+    --warn-bg: #fbf1d9;
+    --focus: #2563eb;
+    --radius: 16px;
+    --shadow: 0 8px 28px rgba(20, 43, 35, .07);
+  }
+
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 400px at 50% -180px, #e3efea 0%, rgba(227, 239, 234, 0) 70%),
+      var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; }
+  button { color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid rgba(37, 99, 235, .38); outline-offset: 2px; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .skip-link {
+    position: fixed; top: -60px; left: 16px; z-index: 100;
+    padding: 10px 16px; background: var(--ink); color: #fff; border-radius: 8px;
+  }
+  .skip-link:focus { top: 12px; }
+
+  /* App bar */
+  .appbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255, 255, 255, .94);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(12px);
+  }
+  .appbar-inner {
+    max-width: 1240px; margin: 0 auto; padding: 13px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand-mark {
+    width: 42px; height: 42px; border-radius: 13px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    background: var(--brand); color: #fff;
+    box-shadow: 0 6px 14px rgba(13, 92, 80, .22);
+  }
+  .brand-mark svg { width: 23px; height: 23px; }
+  .eyebrow { margin: 0; font-size: 11px; font-weight: 750; letter-spacing: .085em; text-transform: uppercase; color: var(--muted); }
+  .brand h1 { margin: 1px 0 0; font-size: 18px; line-height: 1.25; letter-spacing: -.015em; }
+  .appbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 11px; border-radius: 999px;
+    background: var(--ok-bg); color: var(--ok-ink);
+    font-size: 13px; font-weight: 700; white-space: nowrap;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #249563; box-shadow: 0 0 0 3px rgba(36, 149, 99, .15); }
+  .printer-chip {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 6px 12px 6px 10px; min-height: 42px;
+    border: 1px solid var(--line); border-radius: 11px; background: var(--surface);
+    cursor: pointer; text-align: left;
+  }
+  .printer-chip:hover { border-color: var(--line-strong); background: var(--surface-soft); }
+  .printer-chip svg { width: 19px; height: 19px; color: var(--ink-soft); flex: 0 0 auto; }
+  .printer-chip small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.2; }
+  .printer-chip strong { display: block; font-size: 12.5px; line-height: 1.3; font-weight: 650; white-space: nowrap; }
+  .icon-btn {
+    width: 42px; height: 42px; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 11px; background: var(--surface); cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--surface-soft); border-color: var(--line-strong); }
+  .icon-btn svg { width: 20px; height: 20px; }
+
+  /* Page shell */
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 24px 56px; }
+  .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+  .kicker { margin: 0 0 4px; color: var(--brand); font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+  .intro h2 { margin: 0; font-size: clamp(25px, 2.3vw, 32px); letter-spacing: -.03em; line-height: 1.12; }
+  .intro .lede { margin: 7px 0 0; color: var(--ink-soft); font-size: 14.5px; }
+  .queue-btn {
+    display: inline-flex; align-items: center; gap: 9px; min-height: 44px;
+    padding: 0 14px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--surface); font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(20, 43, 35, .04);
+  }
+  .queue-btn:hover { border-color: var(--line-strong); background: var(--surface-soft); }
+  .queue-btn svg { width: 18px; height: 18px; color: var(--brand); }
+  .queue-count {
+    display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px;
+    background: var(--brand-soft); color: var(--brand-strong); border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+
+  /* Filters */
+  .filters {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px; box-shadow: var(--shadow); display: grid; gap: 14px;
+  }
+  .filters-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .search-wrap { position: relative; flex: 1 1 320px; min-width: 240px; }
+  .search-wrap svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 19px; height: 19px; color: var(--muted); pointer-events: none; }
+  .search-wrap input {
+    width: 100%; height: 46px; padding: 0 14px 0 42px;
+    border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface-soft); color: var(--ink);
+  }
+  .search-wrap input::placeholder { color: #7e8a94; }
+  .search-wrap input:focus { background: #fff; border-color: var(--brand); outline: 3px solid rgba(13, 92, 80, .13); }
+  .sort-wrap { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; }
+  .sort-wrap label { color: var(--ink-soft); font-size: 12.5px; font-weight: 650; }
+  .sort-wrap select {
+    height: 46px; padding: 0 36px 0 13px; border: 1px solid var(--line-strong); border-radius: 11px;
+    background: var(--surface); color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer;
+  }
+  .filters-bottom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; }
+  .filter-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .filter-label { display: flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 11.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+  .filter-hint { color: var(--muted); font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .segmented {
+    display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 4px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft);
+  }
+  .seg-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 38px; padding: 0 13px; border: 1px solid transparent; border-radius: 9px;
+    background: transparent; color: var(--ink-soft); font-size: 13px; font-weight: 650; cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { background: #eef3f0; color: var(--ink); }
+  .seg-btn .check { display: none; width: 14px; height: 14px; }
+  .seg-btn .count {
+    display: inline-grid; place-items: center; min-width: 21px; height: 20px; padding: 0 5px;
+    border-radius: 999px; background: rgba(23, 33, 43, .07); color: inherit; font-size: 11px; font-weight: 700;
+    font-variant-numeric: tabular-nums; opacity: .86;
+  }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--brand); border-color: var(--brand); color: #fff;
+    box-shadow: 0 3px 9px rgba(13, 92, 80, .22);
+  }
+  .seg-btn[aria-pressed="true"] .check { display: inline-block; }
+  .seg-btn[aria-pressed="true"] .count { background: rgba(255, 255, 255, .18); opacity: 1; }
+  .clear-btn {
+    align-self: flex-end; min-height: 46px; padding: 0 10px; border: 0; background: transparent;
+    color: var(--brand-strong); font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .clear-btn:hover { color: var(--ink); }
+
+  /* Results heading */
+  .summary-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 20px 2px 10px; }
+  .summary { margin: 0; color: var(--ink-soft); font-size: 13.5px; }
+  .summary strong { color: var(--ink); font-weight: 700; }
+  .clock-note { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
+  .clock-note svg { width: 15px; height: 15px; }
+
+  /* Day groups and document rows */
+  .day-group + .day-group { margin-top: 22px; }
+  .day-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 8px; }
+  .day-heading h3 { margin: 0; font-size: 14.5px; font-weight: 750; letter-spacing: -.01em; }
+  .day-heading span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .day-card {
+    overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 4px 18px rgba(20, 43, 35, .045);
+  }
+  .doc-row {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1.65fr) minmax(175px, .95fr) 102px minmax(138px, .66fr) auto;
+    gap: 14px; align-items: center; padding: 14px 16px;
+  }
+  .doc-row + .doc-row { border-top: 1px solid var(--line); }
+  .doc-row:hover { background: #fbfcfb; }
+  .type-icon {
+    width: 42px; height: 46px; display: grid; place-items: center; border-radius: 11px; flex: 0 0 auto;
+  }
+  .type-icon svg { width: 24px; height: 24px; }
+  .type-icon.pdf { background: var(--pdf-bg); color: var(--pdf-ink); }
+  .type-icon.imagen { background: var(--image-bg); color: var(--image-ink); }
+  .type-icon.otros { background: var(--other-bg); color: var(--other-ink); }
+  .doc-main { min-width: 0; }
+  .file-link {
+    display: inline; max-width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer;
+    color: var(--ink); font-size: 14.5px; font-weight: 700; line-height: 1.32; overflow-wrap: anywhere;
+  }
+  .file-link:hover { color: var(--brand-strong); text-decoration: underline; text-underline-offset: 2px; }
+  .file-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-top: 5px; color: var(--muted); font-size: 12px; }
+  .file-meta .dot { width: 3px; height: 3px; border-radius: 50%; background: #a9b3bb; }
+  .file-size { font-variant-numeric: tabular-nums; }
+  .origin-block { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+  .origin-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px 4px 6px;
+    border-radius: 8px; font-size: 12px; font-weight: 750; line-height: 1.2; white-space: nowrap;
+  }
+  .origin-pill svg { width: 13px; height: 13px; }
+  .origin-pill.recibido { color: var(--received-ink); background: var(--received-bg); border: 1px solid var(--received-line); }
+  .origin-pill.enviado { color: var(--sent-ink); background: var(--sent-bg); border: 1px solid var(--sent-line); }
+  .origin-name { max-width: 100%; color: var(--ink-soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .time-block { text-align: right; }
+  .time-block time { display: block; font-size: 18px; font-weight: 750; line-height: 1.15; letter-spacing: -.025em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .time-block small { display: block; margin-top: 3px; color: var(--muted); font-size: 10.5px; }
+  .file-state {
+    display: inline-flex; align-items: center; gap: 5px; justify-self: start;
+    padding: 4px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    background: var(--warn-bg); color: var(--warn-ink);
+  }
+  .file-state svg { width: 12px; height: 12px; }
+  .file-state.ready { background: var(--ok-bg); color: var(--ok-ink); }
+  .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong);
+    background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .btn svg { width: 15px; height: 15px; }
+  .btn:hover { background: var(--surface-soft); border-color: #aebcb4; }
+  .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: 0 3px 9px rgba(13, 92, 80, .18); }
+  .btn-primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
+
+  /* Empty state */
+  .empty {
+    padding: 56px 20px; text-align: center; background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--radius);
+  }
+  .empty-icon { width: 54px; height: 54px; margin: 0 auto 13px; display: grid; place-items: center; border-radius: 16px; background: var(--brand-soft); color: var(--brand); }
+  .empty-icon svg { width: 27px; height: 27px; }
+  .empty h3 { margin: 0 0 5px; font-size: 17px; }
+  .empty p { margin: 0 auto 16px; max-width: 420px; color: var(--ink-soft); font-size: 13.5px; }
+
+  .prototype-note { margin: 28px 2px 0; color: var(--muted); font-size: 12px; text-align: center; }
+  .prototype-note strong { color: var(--ink-soft); }
+  .demo-hour-toggle {
+    margin-left: 6px; padding: 0; border: 0; background: transparent; color: var(--brand-strong);
+    font-size: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+  }
+
+  /* Drawer */
+  .drawer-layer { position: fixed; inset: 0; z-index: 50; }
+  .scrim { position: absolute; inset: 0; background: rgba(16, 28, 24, .38); backdrop-filter: blur(2px); }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(510px, 100%);
+    background: var(--surface); box-shadow: -18px 0 50px rgba(14, 32, 26, .18);
+    display: flex; flex-direction: column; overflow: hidden;
+    animation: drawer-in .2s ease-out;
+  }
+  @keyframes drawer-in { from { transform: translateX(26px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
+  .drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 16px; border-bottom: 1px solid var(--line); }
+  .drawer-head .type-icon { width: 40px; height: 44px; }
+  .drawer-head-main { flex: 1; min-width: 0; }
+  .drawer-kicker { margin: 0 0 2px; color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+  .drawer-head h2 { margin: 0; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+  .drawer-close {
+    width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer;
+  }
+  .drawer-close:hover { background: var(--surface-soft); }
+  .drawer-close svg { width: 18px; height: 18px; }
+  .drawer-body { padding: 18px 20px 28px; overflow-y: auto; display: grid; gap: 20px; }
+  .drawer-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fact { padding: 10px 12px; border-radius: 11px; background: var(--surface-soft); border: 1px solid var(--line); min-width: 0; }
+  .fact dt { margin: 0 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .055em; text-transform: uppercase; }
+  .fact dd { margin: 0; color: var(--ink); font-size: 12.5px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+  .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .drawer-actions .btn { min-height: 44px; padding: 0 15px; font-size: 13px; }
+  .drawer-section h3 { margin: 0 0 10px; font-size: 13px; font-weight: 750; }
+  .mock-preview {
+    border: 1px solid var(--line); border-radius: 13px; background: #f1f4f2; padding: 18px;
+    display: grid; place-items: center; min-height: 190px;
+  }
+  .paper {
+    width: min(220px, 80%); aspect-ratio: 210 / 250; background: #fff; border-radius: 4px;
+    box-shadow: 0 8px 22px rgba(20, 43, 35, .15); padding: 22px 20px; position: relative;
+  }
+  .paper::after { content: ""; position: absolute; right: 0; top: 0; border-width: 0 24px 24px 0; border-style: solid; border-color: transparent #dfe5e1 transparent transparent; }
+  .paper-title { height: 9px; width: 58%; background: #29473f; border-radius: 3px; margin-bottom: 17px; }
+  .paper-line { height: 5px; background: #dfe6e2; border-radius: 3px; margin-bottom: 9px; }
+  .paper-line.short { width: 64%; }
+  .paper-block { height: 46px; background: #eef3f0; border-radius: 6px; margin: 16px 0 12px; }
+  .image-preview {
+    width: 100%; min-height: 165px; border-radius: 10px; background:
+      linear-gradient(135deg, rgba(255,255,255,.7), rgba(255,255,255,0) 65%),
+      repeating-linear-gradient(0deg, rgba(20, 106, 112, .06) 0 1px, transparent 1px 22px),
+      #dff0ef;
+    display: grid; place-items: center; color: var(--image-ink);
+  }
+  .image-preview svg { width: 54px; height: 54px; opacity: .75; }
+  .other-preview { text-align: center; color: var(--ink-soft); font-size: 12.5px; }
+  .other-preview svg { width: 46px; height: 46px; margin-bottom: 6px; color: var(--other-ink); }
+  .preview-note { margin: 7px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
+  .context-list { display: grid; gap: 8px; }
+  .bubble { max-width: 88%; padding: 8px 11px; border-radius: 10px 10px 10px 3px; background: var(--surface-soft); border: 1px solid var(--line); font-size: 12px; }
+  .bubble.mine { justify-self: end; border-radius: 10px 10px 3px 10px; background: var(--received-bg); border-color: var(--received-line); }
+  .bubble time { display: block; margin-bottom: 2px; color: var(--muted); font-size: 10.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .bubble p { margin: 0; color: var(--ink-soft); }
+  .context-empty { margin: 0; color: var(--muted); font-size: 12.5px; }
+
+  /* Toast + floating queue */
+  .toast {
+    position: fixed; right: 22px; bottom: 22px; z-index: 70; max-width: min(360px, calc(100vw - 32px));
+    padding: 12px 15px; border-radius: 12px; background: #172a24; color: #fff;
+    box-shadow: 0 10px 28px rgba(9, 25, 20, .28); font-size: 13px; font-weight: 600;
+  }
+  .queue-tray {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30;
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 12px; max-width: calc(100vw - 28px);
+    background: #172a24; color: #fff; border-radius: 14px; box-shadow: 0 12px 34px rgba(9, 25, 20, .3);
+    font-size: 13px;
+  }
+  .queue-tray svg { width: 18px; height: 18px; color: #a5e0ce; flex: 0 0 auto; }
+  .queue-tray strong { font-weight: 750; }
+  .queue-tray button { border: 0; background: transparent; color: #a5e0ce; font-weight: 750; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+  @media (max-width: 1080px) {
+    .doc-row { grid-template-columns: 44px minmax(0, 1fr) minmax(160px, .85fr) 100px auto; }
+    .file-state { grid-column: 2; justify-self: start; margin-top: -5px; }
+    .row-actions { grid-column: 5; grid-row: 1 / span 2; flex-direction: column; align-items: stretch; }
+  }
+  @media (max-width: 780px) {
+    .appbar-inner { padding: 11px 16px; align-items: flex-start; }
+    .brand h1 { font-size: 16px; }
+    .printer-chip { display: none; }
+    .page { padding: 20px 14px 48px; }
+    .intro { align-items: flex-start; flex-direction: column; gap: 13px; }
+    .filters { padding: 13px; }
+    .filters-top { align-items: stretch; }
+    .sort-wrap { width: 100%; }
+    .sort-wrap select { flex: 1; min-width: 0; }
+    .filters-bottom { align-items: flex-start; }
+    .segmented { width: 100%; }
+    .seg-btn { flex: 1 1 auto; }
+    .doc-row {
+      grid-template-columns: 42px minmax(0, 1fr) auto;
+      gap: 8px 11px; align-items: start; padding: 14px;
+    }
+    .doc-main { grid-column: 2; grid-row: 1; }
+    .time-block { grid-column: 3; grid-row: 1; padding-top: 1px; }
+    .time-block time { font-size: 17px; }
+    .time-block small { display: none; }
+    .origin-block { grid-column: 2 / span 2; grid-row: 2; flex-direction: row; align-items: center; flex-wrap: wrap; }
+    .file-state { grid-column: 2 / span 2; grid-row: 3; margin-top: 0; }
+    .row-actions { grid-column: 1 / -1; grid-row: 4; flex-direction: row; justify-content: stretch; margin-top: 4px; }
+    .row-actions .btn-primary { flex: 1; }
+    .row-actions .btn:not(.btn-primary) { flex: 0 1 auto; }
+    .type-icon { grid-column: 1; grid-row: 1; width: 38px; height: 42px; }
+    .day-heading { align-items: flex-start; flex-direction: column; gap: 2px; }
+  }
+  @media (max-width: 420px) {
+    .seg-btn { padding: 0 9px; font-size: 12.5px; }
+    .row-actions { flex-wrap: wrap; }
+    .row-actions .btn { flex: 1 1 auto; }
+    .drawer-facts { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#lista">Saltar a los documentos</a>
+
+<header class="appbar">
+  <div class="appbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M9 12h6M9 15.5h4.5"/></svg>
+      </div>
+      <div>
+        <p class="eyebrow">Receptor de documentos</p>
+        <h1>Bandeja de WhatsApp</h1>
+      </div>
+    </div>
+    <div class="appbar-actions">
+      <span class="status-pill"><span class="status-dot" aria-hidden="true"></span>Conectado</span>
+      <button class="printer-chip" type="button" id="printerBtn" title="Cambiar impresora (demostración)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+        <span><small>Impresora</small><strong>Predeterminada del sistema</strong></span>
+      </button>
+      <button class="icon-btn" type="button" id="systemBtn" aria-label="Opciones del sistema" title="Sistema: QR, notificaciones, logs y actualización">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.5 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 8.92a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="page">
+  <section class="intro" aria-labelledby="page-title">
+    <div>
+      <p class="kicker">Bandeja de impresión</p>
+      <h2 id="page-title">Documentos recientes</h2>
+      <p class="lede">Encuentra, revisa e imprime lo que llegó por WhatsApp.</p>
+    </div>
+    <button class="queue-btn" type="button" id="queueBtn" aria-label="Ver cola de impresión">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+      <span>Cola de impresión</span>
+      <span class="queue-count" id="queueCount">0</span>
+    </button>
+  </section>
+
+  <section class="filters" aria-label="Filtros de documentos">
+    <div class="filters-top">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></svg>
+        <label class="sr-only" for="search">Buscar por archivo o remitente</label>
+        <input id="search" type="search" placeholder="Buscar por archivo o remitente…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="sort-wrap">
+        <label for="orden">Orden</label>
+        <select id="orden" aria-label="Ordenar documentos">
+          <option value="desc">Más recientes primero</option>
+          <option value="asc">Más antiguos primero</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="filters-bottom">
+      <div class="filter-group">
+        <span class="filter-label" id="tipoLabel">Tipo de archivo</span>
+        <div class="segmented" role="group" aria-labelledby="tipoLabel" id="tipoGroup">
+          <button class="seg-btn" type="button" data-tipo="todos" aria-pressed="true"><span class="check" aria-hidden="true">✓</span><span>Todos</span><span class="count" data-count="tipo-todos">11</span></button>
+          <button class="seg-btn" type="button" data-tipo="pdf" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>PDF</span><span class="count" data-count="tipo-pdf">5</span></button>
+          <button class="seg-btn" type="button" data-tipo="imagen" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Imágenes</span><span class="count" data-count="tipo-imagen">3</span></button>
+          <button class="seg-btn" type="button" data-tipo="otros" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Otros</span><span class="count" data-count="tipo-otros">3</span></button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <span class="filter-label" id="origenLabel">Origen <span class="filter-hint">· Recibidos, ambos o enviados</span></span>
+        <div class="segmented" role="group" aria-labelledby="origenLabel" id="origenGroup">
+          <button class="seg-btn" type="button" data-origen="recibido" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Recibidos</span><span class="count" data-count="origen-recibido">8</span></button>
+          <button class="seg-btn" type="button" data-origen="ambos" aria-pressed="true"><span class="check" aria-hidden="true">✓</span><span>Ambos</span><span class="count" data-count="origen-ambos">11</span></button>
+          <button class="seg-btn" type="button" data-origen="enviado" aria-pressed="false"><span class="check" aria-hidden="true">✓</span><span>Enviados</span><span class="count" data-count="origen-enviado">3</span></button>
+        </div>
+      </div>
+
+      <button class="clear-btn" type="button" id="clearFilters" hidden>Limpiar filtros</button>
+    </div>
+  </section>
+
+  <div class="summary-row">
+    <p class="summary" id="summary" aria-live="polite"></p>
+    <span class="clock-note" id="clockNote" title="Las horas usan la zona horaria y el formato de reloj configurado en este dispositivo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span id="clockText">Hora local · formato del dispositivo</span>
+    </span>
+  </div>
+
+  <div id="lista" aria-live="polite"></div>
+
+  <div id="emptyState" class="empty" hidden>
+    <div class="empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.7-3.7"/></svg>
+    </div>
+    <h3>No hay documentos con estos filtros</h3>
+    <p id="emptyText">Prueba con otro tipo de archivo, cambia el origen o borra la búsqueda.</p>
+    <button class="btn btn-primary" type="button" id="emptyClear">Limpiar filtros</button>
+  </div>
+
+  <p class="prototype-note"><strong>Prototipo visual</strong> · datos de ejemplo · la interfaz actual no fue modificada · <button class="demo-hour-toggle" type="button" id="demoHourToggle">Probar vista de 24 h</button></p>
+</main>
+
+<div class="drawer-layer" id="drawerLayer" hidden>
+  <div class="scrim" data-close-drawer></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1" id="drawer">
+    <div class="drawer-head">
+      <div class="type-icon" id="drawerTypeIcon" aria-hidden="true"></div>
+      <div class="drawer-head-main">
+        <p class="drawer-kicker">Detalle del documento</p>
+        <h2 id="drawerTitle"></h2>
+      </div>
+      <button class="drawer-close" type="button" id="drawerClose" aria-label="Cerrar detalle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<div class="queue-tray" id="queueTray" hidden role="status">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>
+  <span id="queueTrayText"><strong>1 documento</strong> en la cola de impresión</span>
+  <button type="button" id="clearQueue">Vaciar</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Datos de ejemplo (sintéticos). Las fechas son relativas al día local actual.
+  // ---------------------------------------------------------------------------
+  const now = new Date();
+  const at = (daysAgo, hour, minute) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, minute, 0, 0);
+
+  const docs = [
+    {
+      id: 'd01', type: 'pdf', origin: 'recibido', file: 'comparendo_2026-12-17.pdf',
+      person: 'Secretaría de Movilidad', size: '180 KB', downloaded: true,
+      date: at(0, 8, 5), caption: 'Comparendo de tránsito',
+    },
+    {
+      id: 'd02', type: 'imagen', origin: 'recibido', file: 'documento.jpg',
+      person: 'Canal TransMilenio', size: '68.7 KB', downloaded: false,
+      date: at(0, 12, 40), caption: '',
+    },
+    {
+      id: 'd03', type: 'pdf', origin: 'enviado', file: 'presentacion_servicio_2026.pdf',
+      person: 'Enviado por ti', size: '1.7 MB', downloaded: true,
+      date: at(0, 11, 18), caption: 'Presentación comercial',
+    },
+    {
+      id: 'd04', type: 'pdf', origin: 'recibido', file: 'direccionamiento_2026-12-17_entrega_pedido_sede_principal.pdf',
+      person: 'María Fernanda Rodríguez', size: '2.7 MB', downloaded: false,
+      date: at(0, 9, 22), caption: 'Guía de entrega',
+    },
+    {
+      id: 'd05', type: 'imagen', origin: 'recibido', file: 'comprobante de pago.png',
+      person: 'Soporte Bancolombia', size: '40.8 KB', downloaded: true,
+      date: at(0, 7, 56), caption: 'Comprobante de transferencia',
+    },
+    {
+      id: 'd06', type: 'otros', origin: 'recibido', file: 'inventario_diciembre.xlsx',
+      person: 'Equipo Comercial', size: '93 KB', downloaded: false,
+      date: at(1, 18, 45), caption: 'Inventario actualizado',
+    },
+    {
+      id: 'd07', type: 'pdf', origin: 'enviado', file: 'cotizacion_final_cliente.pdf',
+      person: 'Enviado por ti', size: '509 KB', downloaded: true,
+      date: at(1, 16, 10), caption: 'Cotización final',
+    },
+    {
+      id: 'd08', type: 'imagen', origin: 'recibido', file: 'documento.jpg',
+      person: 'Canal TransMilenio', size: '65.6 KB', downloaded: false,
+      date: at(2, 9, 15), caption: '',
+    },
+    {
+      id: 'd09', type: 'otros', origin: 'enviado', file: 'contrato_servicios_firmado.docx',
+      person: 'Enviado por ti', size: '412 KB', downloaded: true,
+      date: at(2, 14, 2), caption: 'Contrato firmado',
+    },
+    {
+      id: 'd10', type: 'otros', origin: 'recibido', file: 'archivo_de_respaldo.zip',
+      person: 'Archivo de respaldo', size: '12.4 MB', downloaded: false,
+      date: at(4, 20, 5), caption: 'Respaldo de archivos',
+    },
+    {
+      id: 'd11', type: 'pdf', origin: 'recibido', file: 'factura_servicios_publicos.pdf',
+      person: 'Empresa de Energía', size: '245 KB', downloaded: true,
+      date: at(4, 7, 30), caption: 'Factura del período',
+    },
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Fechas: zona horaria del dispositivo y su preferencia de reloj (12 h o 24 h).
+  // ---------------------------------------------------------------------------
+  const LOCALE = 'es-CO';
+  const deviceClock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).resolvedOptions();
+  const deviceHourCycle = deviceClock.hourCycle || (deviceClock.hour12 ? 'h12' : 'h23');
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'zona local';
+  let demoHourOverride = null; // Solo para el prototipo: permite comparar 12 h y 24 h.
+  let timeFmt;
+  let hourLabel = '';
+  function applyClockFormat() {
+    const cycle = demoHourOverride || deviceHourCycle;
+    const is12Hour = cycle === 'h11' || cycle === 'h12';
+    timeFmt = new Intl.DateTimeFormat(LOCALE, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: is12Hour ? 'h12' : 'h23',
+    });
+    hourLabel = is12Hour ? '12 h' : '24 h';
+    document.getElementById('clockText').textContent =
+      `Hora local (${zone}) · formato del dispositivo: ${hourLabel}`;
+    const toggle = document.getElementById('demoHourToggle');
+    toggle.textContent = is12Hour ? 'Probar vista de 24 h' : 'Probar vista de 12 h';
+  }
+  const longDateFmt = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const formatTime = (d) => timeFmt.format(d);
+  const keyFor = (d) => dayKeyFmt.format(d);
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const todayKey = keyFor(now);
+  const yesterdayKey = keyFor(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+
+  function dayHeading(date) {
+    const key = keyFor(date);
+    const long = longDateFmt.format(date);
+    if (key === todayKey) return { label: `Hoy · ${long}`, accessible: `Hoy, ${long}` };
+    if (key === yesterdayKey) return { label: `Ayer · ${long}`, accessible: `Ayer, ${long}` };
+    return { label: long.charAt(0).toUpperCase() + long.slice(1), accessible: long };
+  }
+
+  function fullStamp(date) {
+    return `${longDateFmt.format(date)}, ${formatTime(date)}`;
+  }
+
+  applyClockFormat();
+
+  // ---------------------------------------------------------------------------
+  // Iconos e imágenes auxiliares
+  // ---------------------------------------------------------------------------
+  const icons = {
+    pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M8.8 16.7v-4h1.3a1.2 1.2 0 0 1 1.2 1.2v1.2a1.2 1.2 0 0 1-1.2 1.2H8.8m4.9-4h1.1a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-1.1v-4Zm4.2 4v-4h2.2m-2.2 2h1.7"/></svg>',
+    imagen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.4"/><path d="m20.5 15-4.3-4.3L7 19.5"/></svg>',
+    otros: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5A1.5 1.5 0 0 1 7.5 3.5Z"/><path d="M14 3.5V8h4"/><path d="M9 12.2h6M9 15.2h6M9 18.2h3.5"/></svg>',
+    recibido: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7 7.5 16.5"/><path d="M7.5 9.5v7h7"/></svg>',
+    enviado: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 16.5 7.5"/><path d="M9 7.5h7.5v7"/></svg>',
+    printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M7 14h10v6H7z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.7-8.95 6 6 0 0 1 11.55 1.5A3.75 3.75 0 0 1 17.3 18.5H7Z"/><path d="M12 11.5v5m0 0-2-2m2 2 2-2"/></svg>',
+    device: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5.5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-13Z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
+  };
+
+  const TYPE_LABEL = { todos: 'Todos', pdf: 'PDF', imagen: 'Imagen', otros: 'Otros' };
+  const ORIGIN_LABEL = { recibido: 'Recibido', enviado: 'Enviado' };
+
+  const state = { tipo: 'todos', origen: 'ambos', query: '', orden: 'desc' };
+  const $ = (sel) => document.querySelector(sel);
+
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+
+  function matchesType(doc, tipo) { return tipo === 'todos' || doc.type === tipo; }
+  function matchesOrigin(doc, origen) { return origen === 'ambos' || doc.origin === origen; }
+  function matchesQuery(doc, query) {
+    const q = query.trim().toLocaleLowerCase(LOCALE);
+    if (!q) return true;
+    return `${doc.file} ${doc.person} ${doc.caption}`.toLocaleLowerCase(LOCALE).includes(q);
+  }
+  function matching({ tipo = state.tipo, origen = state.origen, query = state.query } = {}) {
+    return docs.filter((doc) => matchesType(doc, tipo) && matchesOrigin(doc, origen) && matchesQuery(doc, query));
+  }
+  function sortDocs(list) {
+    const dir = state.orden === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => (a.date.getTime() - b.date.getTime()) * dir);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Filtros: botones con estado activo inequívoco (relleno + ✓ + aria-pressed).
+  // ---------------------------------------------------------------------------
+  function updateFilterUI() {
+    for (const btn of document.querySelectorAll('#tipoGroup [data-tipo]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.tipo === state.tipo));
+    }
+    for (const btn of document.querySelectorAll('#origenGroup [data-origen]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.origen === state.origen));
+    }
+    const setCount = (key, value) => {
+      const el = document.querySelector(`[data-count="${key}"]`);
+      if (el) el.textContent = String(value);
+    };
+    for (const tipo of ['todos', 'pdf', 'imagen', 'otros']) {
+      setCount(`tipo-${tipo}`, matching({ tipo, origen: state.origen, query: state.query }).length);
+    }
+    for (const origen of ['recibido', 'ambos', 'enviado']) {
+      setCount(`origen-${origen}`, matching({ tipo: state.tipo, origen, query: state.query }).length);
+    }
+    const dirty = state.tipo !== 'todos' || state.origen !== 'ambos' || state.query.trim() !== '';
+    $('#clearFilters').hidden = !dirty;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Render principal
+  // ---------------------------------------------------------------------------
+  function rowHTML(doc) {
+    const time = formatTime(doc.date);
+    const day = dayHeading(doc.date);
+    const stateLabel = doc.downloaded ? 'En este equipo' : 'Solo en WhatsApp';
+    const stateIcon = doc.downloaded ? icons.device : icons.cloud;
+    const stateTitle = doc.downloaded
+      ? 'El archivo está guardado en este equipo'
+      : 'Se descargará desde WhatsApp al abrir o imprimir';
+    return `
+      <article class="doc-row" data-id="${doc.id}">
+        <div class="type-icon ${doc.type}" aria-hidden="true">${icons[doc.type]}</div>
+        <div class="doc-main">
+          <button class="file-link" type="button" data-open="${doc.id}" title="Abrir vista previa y contexto">${esc(doc.file)}</button>
+          <div class="file-meta">
+            <span>${TYPE_LABEL[doc.type]}</span><span class="dot" aria-hidden="true"></span>
+            <span class="file-size">${esc(doc.size)}</span>
+          </div>
+        </div>
+        <div class="origin-block">
+          <span class="origin-pill ${doc.origin}">${icons[doc.origin]}${ORIGIN_LABEL[doc.origin]}</span>
+          <span class="origin-name" title="${esc(doc.person)}">${doc.origin === 'recibido' ? 'De ' : ''}${esc(doc.person)}</span>
+        </div>
+        <div class="time-block">
+          <time datetime="${doc.date.toISOString()}" title="${esc(fullStamp(doc.date))}" aria-label="${esc(day.accessible + ', ' + time)}">${time}</time>
+          <small>${hourLabel}</small>
+        </div>
+        <span class="file-state${doc.downloaded ? ' ready' : ''}" title="${esc(stateTitle)}">${stateIcon}${stateLabel}</span>
+        <div class="row-actions">
+          <button class="btn btn-primary" type="button" data-print="${doc.id}">${icons.printer}Imprimir</button>
+          <button class="btn" type="button" data-open="${doc.id}">Vista previa</button>
+        </div>
+      </article>`;
+  }
+
+  function render() {
+    const list = sortDocs(matching());
+    const root = $('#lista');
+    const empty = $('#emptyState');
+
+    updateFilterUI();
+
+    const total = docs.length;
+    const parts = [];
+    parts.push(`${list.length === total ? `<strong>${total} documentos</strong>` : `<strong>${list.length} de ${total} documentos</strong>`}`);
+    if (state.tipo !== 'todos') parts.push(TYPE_LABEL[state.tipo]);
+    if (state.origen !== 'ambos') parts.push(state.origen === 'recibido' ? 'Recibidos' : 'Enviados');
+    if (state.query.trim()) parts.push(`“${esc(state.query.trim())}”`);
+    $('#summary').innerHTML = parts.join(' · ');
+
+    if (!list.length) {
+      root.innerHTML = '';
+      empty.hidden = false;
+      $('#emptyText').textContent = state.query.trim()
+        ? `No encontramos archivos ni remitentes que coincidan con “${state.query.trim()}”.`
+        : 'Prueba con otro tipo de archivo o cambia el origen entre Recibidos, Ambos y Enviados.';
+      return;
+    }
+
+    empty.hidden = true;
+    const groups = new Map();
+    for (const doc of list) {
+      const key = keyFor(doc.date);
+      if (!groups.has(key)) groups.set(key, { date: doc.date, docs: [] });
+      groups.get(key).docs.push(doc);
+    }
+
+    root.innerHTML = [...groups.values()].map(({ date, docs: groupDocs }) => {
+      const heading = dayHeading(date);
+      return `
+        <section class="day-group">
+          <div class="day-heading">
+            <h3>${esc(heading.label)}</h3>
+            <span>${groupDocs.length} documento${groupDocs.length === 1 ? '' : 's'}</span>
+          </div>
+          <div class="day-card">${groupDocs.map(rowHTML).join('')}</div>
+        </section>`;
+    }).join('');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Interacción de filtros y orden
+  // ---------------------------------------------------------------------------
+  $('#tipoGroup').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-tipo]');
+    if (!btn) return;
+    state.tipo = btn.dataset.tipo;
+    render();
+  });
+  $('#origenGroup').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-origen]');
+    if (!btn) return;
+    state.origen = btn.dataset.origen;
+    render();
+  });
+  $('#search').addEventListener('input', (ev) => {
+    state.query = ev.target.value;
+    render();
+  });
+  $('#orden').addEventListener('change', (ev) => {
+    state.orden = ev.target.value;
+    render();
+  });
+  function clearFilters() {
+    state.tipo = 'todos';
+    state.origen = 'ambos';
+    state.query = '';
+    state.orden = 'desc';
+    $('#search').value = '';
+    $('#orden').value = 'desc';
+    render();
+  }
+  $('#clearFilters').addEventListener('click', clearFilters);
+  $('#emptyClear').addEventListener('click', clearFilters);
+  $('#demoHourToggle').addEventListener('click', () => {
+    const active = demoHourOverride || deviceHourCycle;
+    const is12Hour = active === 'h11' || active === 'h12';
+    demoHourOverride = is12Hour ? 'h23' : 'h12';
+    applyClockFormat();
+    render();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Toast, cola de impresión de demostración y botones del sistema
+  // ---------------------------------------------------------------------------
+  let toastTimer = null;
+  function toast(message) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 3400);
+  }
+  let queueCount = 0;
+  function paintQueue() {
+    $('#queueCount').textContent = String(queueCount);
+    $('#queueTray').hidden = queueCount === 0;
+    if (queueCount > 0) {
+      $('#queueTrayText').innerHTML = `<strong>${queueCount} documento${queueCount === 1 ? '' : 's'}</strong> en la cola de impresión`;
+    }
+  }
+  function enqueue(doc) {
+    queueCount += 1;
+    paintQueue();
+    toast(`«${doc.file}» se agregó a la cola de impresión (demostración).`);
+  }
+  $('#queueBtn').addEventListener('click', () => {
+    toast(queueCount ? `Hay ${queueCount} documento${queueCount === 1 ? '' : 's'} en la cola.` : 'La cola de impresión está vacía.');
+  });
+  $('#clearQueue').addEventListener('click', () => {
+    queueCount = 0;
+    paintQueue();
+    toast('Cola de impresión vaciada (demostración).');
+  });
+  $('#printerBtn').addEventListener('click', () => toast('Selector de impresora · se conserva el comportamiento actual.'));
+  $('#systemBtn').addEventListener('click', () => toast('Aquí vivirían QR, notificaciones, logs, limpieza y actualización.'));
+
+  // ---------------------------------------------------------------------------
+  // Drawer de detalle: vista previa + contexto en un mismo lugar
+  // ---------------------------------------------------------------------------
+  let lastFocus = null;
+  const previewFor = (doc) => {
+    if (doc.type === 'pdf') {
+      return `<div class="mock-preview"><div class="paper" aria-hidden="true"><div class="paper-title"></div><div class="paper-line"></div><div class="paper-line"></div><div class="paper-line short"></div><div class="paper-block"></div><div class="paper-line"></div><div class="paper-line short"></div></div></div>`;
+    }
+    if (doc.type === 'imagen') {
+      return `<div class="mock-preview"><div class="image-preview">${icons.imagen}</div></div>`;
+    }
+    const ext = doc.file.split('.').pop().toUpperCase();
+    return `<div class="mock-preview"><div class="other-preview">${icons.otros}<div>Vista previa no disponible para archivos ${esc(ext)}.</div></div></div>`;
+  };
+  function contextFor(doc) {
+    if (doc.origin === 'enviado') {
+      return `
+        <div class="bubble"><time>${formatTime(doc.date)}</time><p>Te comparto el archivo ${esc(doc.file)}.</p></div>
+        <div class="bubble mine"><time>${formatTime(doc.date)}</time><p>${esc(doc.caption || 'Archivo adjunto')}</p></div>`;
+    }
+    const before = new Date(doc.date.getTime() - 3 * 60 * 1000);
+    const after = new Date(doc.date.getTime() + 2 * 60 * 1000);
+    return `
+      <div class="bubble"><time>${formatTime(before)} · ${esc(doc.person)}</time><p>Hola, ¿me confirma si ya está listo?</p></div>
+      <div class="bubble mine"><time>${formatTime(before)} · Tú</time><p>Sí, ya está listo. Se lo envío ahora.</p></div>
+      <div class="bubble"><time>${formatTime(doc.date)} · ${esc(doc.person)}</time><p>${esc(doc.caption || 'Adjunto el documento solicitado.')}</p></div>
+      <div class="bubble"><time>${formatTime(after)} · ${esc(doc.person)}</time><p>Muchas gracias.</p></div>`;
+  }
+  function openDrawer(id) {
+    const doc = docs.find((d) => d.id === id);
+    if (!doc) return;
+    lastFocus = document.activeElement;
+    $('#drawerTypeIcon').className = `type-icon ${doc.type}`;
+    $('#drawerTypeIcon').innerHTML = icons[doc.type];
+    $('#drawerTitle').textContent = doc.file;
+    const stateLabel = doc.downloaded ? 'En este equipo' : 'Solo en WhatsApp';
+    $('#drawerBody').innerHTML = `
+      <div class="drawer-actions">
+        <button class="btn btn-primary" type="button" data-print="${doc.id}">${icons.printer}Imprimir</button>
+        <button class="btn" type="button" data-download="${doc.id}">${icons.cloud}${doc.downloaded ? 'Descargar de nuevo' : 'Descargar'}</button>
+      </div>
+      <dl class="drawer-facts">
+        <div class="fact"><dt>Origen</dt><dd><span class="origin-pill ${doc.origin}">${icons[doc.origin]}${ORIGIN_LABEL[doc.origin]}</span></dd></div>
+        <div class="fact"><dt>${doc.origin === 'recibido' ? 'Remitente' : 'Estado'}</dt><dd>${esc(doc.person)}</dd></div>
+        <div class="fact"><dt>Fecha y hora</dt><dd>${esc(fullStamp(doc.date))}</dd></div>
+        <div class="fact"><dt>Archivo</dt><dd>${TYPE_LABEL[doc.type]} · ${esc(doc.size)} · ${stateLabel}</dd></div>
+      </dl>
+      <section class="drawer-section">
+        <h3>Vista previa del archivo</h3>
+        ${previewFor(doc)}
+        <p class="preview-note">Vista previa simulada para este prototipo.</p>
+      </section>
+      <section class="drawer-section">
+        <h3>Contexto del chat</h3>
+        <div class="context-list">${contextFor(doc)}</div>
+      </section>`;
+    $('#drawerLayer').hidden = false;
+    document.body.style.overflow = 'hidden';
+    $('#drawerClose').focus();
+  }
+  function closeDrawer() {
+    $('#drawerLayer').hidden = true;
+    document.body.style.overflow = '';
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+  }
+  $('#drawerClose').addEventListener('click', closeDrawer);
+  $('#drawerLayer').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-close-drawer]')) closeDrawer();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('#drawerLayer').hidden) closeDrawer();
+  });
+
+  // Delegación global para acciones de cada fila y del drawer.
+  document.addEventListener('click', (ev) => {
+    const printBtn = ev.target.closest('[data-print]');
+    if (printBtn) {
+      const doc = docs.find((d) => d.id === printBtn.dataset.print);
+      if (doc) enqueue(doc);
+      return;
+    }
+    const downloadBtn = ev.target.closest('[data-download]');
+    if (downloadBtn) {
+      const doc = docs.find((d) => d.id === downloadBtn.dataset.download);
+      if (doc) toast(`Descarga de «${doc.file}» iniciada (demostración).`);
+      return;
+    }
+    const openBtn = ev.target.closest('[data-open]');
+    if (openBtn) openDrawer(openBtn.dataset.open);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
